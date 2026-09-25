@@ -33,7 +33,9 @@ from ingest_mlb_stats import (fetch_standings, fetch_pitcher_stats, fetch_teams,
                                fetch_pitcher_game_log, summarize_last_n_batting, summarize_last_n_pitching,
                                fetch_game_bullpen_ip, compute_point_in_time_bullpen_fatigue,
                                fetch_lineups_for_date, fetch_batter_vs_hand, fetch_league_rates)
-from train_on_real_data import evaluate
+from concurrent.futures import ThreadPoolExecutor
+
+from train_on_real_data import evaluate, FEATURE_SETS
 from analyze_win_drivers import run_once as run_win_driver_analysis
 from team_form_features import compute_live_form_all
 from pick_accuracy_tracker import compute_rolling_pick_accuracy
@@ -1622,6 +1624,45 @@ def load_real_games(db_path):
     return df
 
 
+def pmap(fn, items, workers=8):
+    """Run fn over items concurrently, results in input order. The MLB API calls that
+    dominate startup are independent and I/O-bound, so a small thread pool (kept modest --
+    it's an unofficial API) cuts them from a long sequential line to a fraction of the time."""
+    items = list(items)
+    if not items:
+        return []
+    with ThreadPoolExecutor(max_workers=workers) as ex:
+        return list(ex.map(fn, items))
+
+
+def cached_evaluate(db):
+    """evaluate() re-runs the whole feature ablation (~30-60s). Its result only changes
+    when the data does, so cache it next to the db keyed on the newest game date + row
+    count -- a same-day restart reloads it instantly, and the daily ingest naturally
+    invalidates it (new games -> new key -> retrain once)."""
+    import pickle
+    conn = sqlite3.connect(db)
+    key = conn.execute("SELECT MAX(official_date), COUNT(*) FROM real_games").fetchone()
+    conn.close()
+    key = (tuple(key), tuple(sorted(FEATURE_SETS)))
+    path = os.path.join(os.path.dirname(os.path.abspath(db)), "model_cache.pkl")
+    try:
+        with open(path, "rb") as f:
+            cached = pickle.load(f)
+        if cached.get("key") == key:
+            print("Reusing cached trained model (data unchanged since it was trained).")
+            return cached["model"], None, cached["stats"]
+    except Exception:
+        pass
+    model, df, stats = evaluate(db)
+    try:
+        with open(path, "wb") as f:
+            pickle.dump({"key": key, "model": model, "stats": stats}, f)
+    except Exception as e:
+        print(f"Could not write model cache (continuing): {e}")
+    return model, df, stats
+
+
 def compute_live_bullpen_fatigue_all(teams, season_games):
     """Live counterpart to ingest's point-in-time bullpen fatigue: each team's average
     relief innings over their last 3 completed games this season. Boxscore calls are
@@ -1631,7 +1672,9 @@ def compute_live_bullpen_fatigue_all(teams, season_games):
         games_by_team.setdefault(g["home_team_id"], []).append(g)
         games_by_team.setdefault(g["away_team_id"], []).append(g)
 
-    boxscore_cache = {}
+    # Fetch every distinct boxscore needed up front, concurrently.
+    needed = sorted({g["game_pk"] for t in teams for g in games_by_team.get(t["team_id"], [])[-3:]})
+    boxscore_cache = dict(zip(needed, pmap(fetch_game_bullpen_ip, needed)))
     result = {}
     for t in teams:
         tid = t["team_id"]
@@ -1639,9 +1682,6 @@ def compute_live_bullpen_fatigue_all(teams, season_games):
         total, n = 0.0, 0
         for g in recent:
             pk = g["game_pk"]
-            if pk not in boxscore_cache:
-                boxscore_cache[pk] = fetch_game_bullpen_ip(pk)
-                time.sleep(0.05)
             side = "home" if g["home_team_id"] == tid else "away"
             ip = boxscore_cache[pk].get(side)
             if ip is not None:
@@ -1652,7 +1692,8 @@ def compute_live_bullpen_fatigue_all(teams, season_games):
 
 
 def load_rosters(teams):
-    rosters = {t["team_id"]: fetch_team_roster(t["team_id"]) for t in teams}
+    rosters = dict(zip([t["team_id"] for t in teams],
+                       pmap(lambda t: fetch_team_roster(t["team_id"]), teams)))
     player_index = {}
     for tid, roster in rosters.items():
         for p in roster:
@@ -1781,15 +1822,19 @@ def init_state(db, season):
     standings/rosters/starters, precomputes predictions. Assigns into STATE key by key,
     so a rebuild after the daily ingest swaps values in without taking the site down."""
     global _TEAMS
-    print("Training model on completed games...")
-    model, _, stats = evaluate(db)
+    # Model training is CPU-bound and everything below is network-bound, so run them at
+    # the same time instead of one after the other.
+    print("Training model on completed games (in the background while data loads)...")
+    train_pool = ThreadPoolExecutor(max_workers=1)
+    train_future = train_pool.submit(cached_evaluate, db)
 
     print(f"\nFetching current standings for {season}...")
     standings = fetch_standings(season)
 
     teams = fetch_teams()
     print(f"Fetching team offense (OPS overall + vs L/R) for {len(teams)} teams...")
-    team_offense = {t["team_id"]: fetch_team_offense_live(t["team_id"], season) for t in teams}
+    team_offense = dict(zip([t["team_id"] for t in teams],
+                            pmap(lambda t: fetch_team_offense_live(t["team_id"], season), teams)))
 
     print("Loading this season's completed games...")
     real_games = load_real_games(db)
@@ -1828,9 +1873,14 @@ def init_state(db, season):
     pitcher_cache = {}
     pitcher_hand_cache = {}
     probable_ids = pd.concat([upcoming["home_probable_pitcher_id"], upcoming["away_probable_pitcher_id"]]).dropna().unique()
-    for pid in probable_ids:
-        pitcher_cache[pid] = fetch_pitcher_stats(int(pid), season)
-        fetch_pitcher_hand(int(pid), pitcher_hand_cache)
+    def _load_pitcher(pid):
+        return pid, fetch_pitcher_stats(int(pid), season), fetch_pitcher_hand(int(pid), {})
+    for pid, stats_row, hand in pmap(_load_pitcher, probable_ids):
+        pitcher_cache[pid] = stats_row
+        pitcher_hand_cache[int(pid)] = hand
+
+    model, _, stats = train_future.result()
+    train_pool.shutdown(wait=False)
 
     STATE["model"] = model
     STATE["standings"] = standings

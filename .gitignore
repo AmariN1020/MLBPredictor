@@ -3,3 +3,4 @@ __pycache__/
 .env
 /mlb_real.db
 *.db-journal
+model_cache.pkl
