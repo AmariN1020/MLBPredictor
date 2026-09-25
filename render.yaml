@@ -1,0 +1,21 @@
+services:
+  - type: web
+    name: mlb-predictor
+    runtime: python
+    plan: standard          # 2 GB RAM: pandas + scikit-learn + in-memory state need more than 512 MB
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn wsgi:app --workers 1 --threads 4 --timeout 180 --bind 0.0.0.0:$PORT
+    healthCheckPath: /healthz
+    disk:
+      name: data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: DB_PATH
+        value: /data/mlb_real.db
+      - key: PYTHON_VERSION
+        value: 3.11.9
+      - key: SITE_USER
+        value: Amari
+      - key: SITE_PASSWORD
+        sync: false           # typed into the Render dashboard; never stored in git
