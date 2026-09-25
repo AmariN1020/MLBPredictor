@@ -40,7 +40,7 @@ from train_on_real_data import evaluate, FEATURE_SETS
 from analyze_win_drivers import run_once as run_win_driver_analysis
 from team_form_features import compute_live_form_all
 from pick_accuracy_tracker import compute_rolling_pick_accuracy
-from ingest_mlb_stats import _get as mlb_get
+from ingest_mlb_stats import _get as mlb_get, SESSION as mlb_session
 
 app = Flask(__name__)
 
@@ -97,7 +97,7 @@ def status():
     net = {}
     try:
         t0 = time.time()
-        r = requests.get("https://statsapi.mlb.com/api/v1/teams?sportId=1", timeout=10)
+        r = mlb_session.get("https://statsapi.mlb.com/api/v1/teams?sportId=1", timeout=10)
         net = {"mlb_api_status": r.status_code, "seconds": round(time.time() - t0, 2)}
     except Exception as e:
         net = {"mlb_api_error": f"{type(e).__name__}: {e}"[:200]}

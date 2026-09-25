@@ -11,6 +11,10 @@ import shutil
 import sqlite3
 import threading
 
+# Import everything the boot thread will need HERE, on the main thread, before it starts --
+# lazy imports inside worker threads were deadlocking on Python's import locks.
+import concurrent.futures, netrc, pickle  # noqa: F401,E401
+import ingest_mlb_stats, pick_accuracy_tracker, train_on_real_data  # noqa: F401
 from app import app, init_state, start_background_threads
 
 DB = os.environ.get("DB_PATH", "mlb_real.db")
@@ -72,4 +76,7 @@ def _boot_inner():
     BOOT["stage"] = "ready"
 
 
-threading.Thread(target=_boot, daemon=True).start()
+# Start a couple of seconds after import finishes, not during it.
+_t = threading.Timer(2.0, _boot)
+_t.daemon = True
+_t.start()

@@ -26,6 +26,7 @@ import requests
 
 BASE = "https://statsapi.mlb.com/api/v1"
 SESSION = requests.Session()
+SESSION.trust_env = False  # skip netrc/proxy env lookups: no auth needed, and the lazy netrc import can deadlock in threads
 
 
 def _get(path, **params):
