@@ -17,6 +17,7 @@ Usage:
 import argparse
 import datetime
 import hmac
+import requests
 import os
 import re
 import sqlite3
@@ -88,7 +89,19 @@ def status():
             rss = next(l.split(":")[1].strip() for l in f if l.startswith("VmRSS"))
     except Exception:
         pass
-    return jsonify({**BOOT, "ready": bool(STATE.get("ready")), "uptime_s": int(time.time() - BOOT["started"]),
+    import sys, traceback as _tb
+    stacks = {}
+    for tid, frame in sys._current_frames().items():
+        stack = _tb.extract_stack(frame)
+        stacks[str(tid)] = [f"{os.path.basename(f.filename)}:{f.lineno} {f.name}" for f in stack[-4:]]
+    net = {}
+    try:
+        t0 = time.time()
+        r = requests.get("https://statsapi.mlb.com/api/v1/teams?sportId=1", timeout=10)
+        net = {"mlb_api_status": r.status_code, "seconds": round(time.time() - t0, 2)}
+    except Exception as e:
+        net = {"mlb_api_error": f"{type(e).__name__}: {e}"[:200]}
+    return jsonify({**BOOT, "net": net, "stacks": stacks, "ready": bool(STATE.get("ready")), "uptime_s": int(time.time() - BOOT["started"]),
                     "memory": rss, "pid": os.getpid(), "threads": threading.active_count()})
 
 
