@@ -226,9 +226,10 @@ def build_prediction(g):
     features = STATE["stats"]["features"]
     missing = [f for f in features if values.get(f) is None]
     if missing:
+        pitcher_missing = any(f in ("era_diff", "fip_diff", "ops_vs_hand_diff") for f in missing)
         return {**base, "available": False,
-                "reason": f"Missing data for this matchup ({', '.join(missing)}) -- probable "
-                          f"starter likely hasn't been announced yet."}
+                "reason": ("Waiting for both starting pitchers to be announced." if pitcher_missing
+                           else "Not enough data yet to make a prediction for this game.")}
 
     X = pd.DataFrame([[values[f] for f in features]], columns=features)
 
@@ -245,27 +246,27 @@ def build_prediction(g):
     favored_team = g["home_name"] if prob_home >= 0.5 else g["away_name"]
     favored_prob = prob_home if prob_home >= 0.5 else 1 - prob_home
 
+    _f = lambda v, d=1: "n/a" if v is None else f"{v:.{d}f}"
+    hp_name = home_pitcher["name"].split()[-1] if home_pitcher and home_pitcher.get("name") else "home starter"
+    ap_name = away_pitcher["name"].split()[-1] if away_pitcher and away_pitcher.get("name") else "away starter"
+    # Plain-English reasons -- no stat acronyms (these appear on the public cards).
     driver_desc = {
-        "era_diff": f"the starting-pitcher ERA matchup ({g['home_name']}'s starter "
-                    f"{home_era:.2f} vs {g['away_name']}'s {away_era:.2f})",
-        "fip_diff": f"the starting-pitcher FIP matchup ({g['home_name']}'s starter "
-                    f"{home_fip:.2f} vs {g['away_name']}'s {away_fip:.2f})",
-        "win_pct_diff": f"the season records ({g['home_name']} {home_win_pct:.3f} vs "
-                        f"{g['away_name']} {away_win_pct:.3f})",
-        "pyth_diff": f"run differential ({g['home_name']}'s Pythagorean win% {home_pyth_pct:.3f} vs "
-                     f"{g['away_name']}'s {away_pyth_pct:.3f})",
-        "team_ops_diff": f"team offense ({g['home_name']}'s OPS {home_ops:.3f} vs "
-                         f"{g['away_name']}'s {away_ops:.3f})",
-        "ops_vs_hand_diff": f"matchup-specific offense (each team's OPS vs. today's opposing "
-                            f"starter's throwing hand: {g['home_name']} {home_ops_vs_hand:.3f} vs "
-                            f"{g['away_name']} {away_ops_vs_hand:.3f})",
-        "bullpen_fatigue_diff": f"bullpen fatigue (avg. relief innings/game over each team's last 3: "
-                                f"{g['home_name']} {home_fatigue:.2f} vs {g['away_name']} {away_fatigue:.2f})",
-        "rest_days_diff": f"rest (days since last game: {g['home_name']} {home_rest} vs "
-                          f"{g['away_name']} {away_rest})",
-        "streak_diff": f"current streak ({g['home_name']} {home_streak:+d} vs {g['away_name']} {away_streak:+d})",
-        "runs_trend_diff": f"recent scoring (avg. runs/game over each team's last 5: "
-                           f"{g['home_name']} {home_runs_trend:.2f} vs {g['away_name']} {away_runs_trend:.2f})",
+        "era_diff": f"the starting pitchers ({hp_name}: {home_era:.2f} ERA, {ap_name}: {away_era:.2f} ERA "
+                    f"-- lower is better)",
+        "fip_diff": f"how well each starting pitcher controls strikeouts, walks and home runs "
+                    f"({hp_name} vs {ap_name})",
+        "win_pct_diff": f"season records ({g['home_name']} {home_win_pct:.0%} wins vs "
+                        f"{g['away_name']} {away_win_pct:.0%})",
+        "pyth_diff": f"runs scored vs. runs allowed this season -- {g['home_name']} rates like a "
+                     f"{home_pyth_pct:.0%} team, {g['away_name']} like a {away_pyth_pct:.0%} team",
+        "team_ops_diff": f"which team hits better overall ({g['home_name']} vs {g['away_name']})",
+        "ops_vs_hand_diff": "how each lineup hits against the other side's starting pitcher's throwing hand",
+        "bullpen_fatigue_diff": f"how tired each bullpen is ({g['home_name']} {_f(home_fatigue)} vs "
+                                f"{g['away_name']} {_f(away_fatigue)} relief innings per game lately)",
+        "rest_days_diff": f"days of rest ({g['home_name']} {home_rest} vs {g['away_name']} {away_rest})",
+        "streak_diff": f"current win/loss streaks ({g['home_name']} {_f(home_streak, 0)} vs {g['away_name']} {_f(away_streak, 0)})",
+        "runs_trend_diff": f"recent scoring ({g['home_name']} {_f(home_runs_trend)} vs "
+                           f"{g['away_name']} {_f(away_runs_trend)} runs per game lately)",
     }
     top_feature = max(contributions, key=lambda f: abs(contributions[f]))
     driver = driver_desc[top_feature]
@@ -274,7 +275,7 @@ def build_prediction(g):
         **base, "available": True,
         "home_win_prob": prob_home,
         "favored_team": favored_team,
-        "summary": f"{favored_team} favored, {favored_prob:.0%} to win. Mainly driven by {driver}.",
+        "summary": f"Biggest factor: {driver}.",
         "stats": {
             "home_win_pct": home_win_pct, "away_win_pct": away_win_pct,
             "home_pyth_pct": home_pyth_pct, "away_pyth_pct": away_pyth_pct,
@@ -294,7 +295,8 @@ def build_prediction(g):
 
 def _with_lineup_status(pred):
     status = STATE["lineup_status"].get(pred["game_pk"], {})
-    return {**pred, "lineup_confirmed": status.get("has_lineup", False)}
+    return {**pred, "lineup_confirmed": status.get("has_lineup", False),
+            "abstract_state": status.get("abstract_state")}
 
 
 @app.route("/api/games")
@@ -688,8 +690,8 @@ def build_prop_response(count, target_date, threshold, stat_type, season):
                     prob = prob_n_plus_hits(adjusted_p, round(ab_per_game), threshold)
                     if prob is None:
                         continue
-                    detail = (f"vs {opp_name} ({opp_hand}) &middot; matchup rate .{round(adjusted_p*1000):03d} "
-                              f"(season .{round(season_rate*1000):03d}) &middot; {ab_per_game:.1f} AB/g (L10)")
+                    detail = (f"vs {opp_name} ({opp_hand}-handed) &middot; expected rate here .{round(adjusted_p*1000):03d} "
+                              f"(season .{round(season_rate*1000):03d}) &middot; about {ab_per_game:.1f} at-bats a game lately")
                 else:
                     recent_total = sum(gg[config["log_field"] if config["log_field"] != "total_bases" else "tb"]
                                         for gg in game_log[-10:])
@@ -701,7 +703,7 @@ def build_prop_response(count, target_date, threshold, stat_type, season):
                     prob = poisson_prob_n_plus(lam, threshold)
                     if prob is None:
                         continue
-                    detail = f"season {season_pg:.2f}/g &middot; last 10 avg {recent_pg:.2f}/g (no pitcher adjustment)"
+                    detail = f"averaging {season_pg:.2f} a game this season &middot; {recent_pg:.2f} a game over the last 10"
 
                 candidates.append({
                     "player": player["name"], "team": team_name,
@@ -714,17 +716,16 @@ def build_prop_response(count, target_date, threshold, stat_type, season):
                                          f"enough recent/matchup data to project {config['label']}."}
 
     ranked = sorted(candidates, key=lambda c: c["probability"], reverse=True)[:count]
-    pool_note = (f"Only {len(lineup_games)} game(s) have a posted lineup and haven't started yet as of "
-                 f"right now, so picks may cluster on one matchup -- check back later as more lineups post."
-                 if len(lineup_games) <= 2 else f"Drawing from {len(lineup_games)} not-yet-started games with posted lineups.")
+    pool_note = (f"Only {len(lineup_games)} game(s) have announced lineups so far, so results may cluster on one game "
+                 f"-- check back later as more lineups come in."
+                 if len(lineup_games) <= 2 else f"Based on {len(lineup_games)} games that haven't started and have announced lineups.")
     if config["family"] == "binomial":
-        method_note = (f"Each player's probability starts from their rate vs the opposing starter's throwing "
-                        f"hand, then gets a partial (not full) adjustment for that specific pitcher's own rate "
-                        f"-- so one extreme pitcher performance doesn't dominate every batter facing them.")
+        method_note = ("Each chance starts from how the player hits against left- or right-handed pitchers, "
+                        "with a smaller adjustment for the specific pitcher he faces.")
     else:
-        method_note = "Based on recent and season per-game rate -- no pitcher-matchup adjustment for this stat."
-    message = (f"Best shots at {threshold}+ {config['label']} for {target_date}. {method_note} "
-               f"Doesn't account for ballpark. {pool_note}")
+        method_note = "Based on each player's recent and season-long per-game averages."
+    message = (f"Best chances for {threshold}+ {config['label']} on {target_date}. {method_note} "
+               f"Ballpark isn't factored in. {pool_note}")
     return {"picks": ranked, "message": message}
 
 
@@ -799,864 +800,13 @@ def build_team_games(teams, season_games_df, upcoming_df, season):
     return team_games
 
 
-INDEX_HTML = """
-<!doctype html>
-<html>
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MLB Win Predictor</title>
-<link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>&#9918;</text></svg>">
-<style>
-  :root {
-    --bg: #f0f1f6; --bg-elevated: #f7f8fb; --card-bg: #ffffff;
-    --text: #14161f; --text-muted: #676c7a; --text-faint: #9297a6;
-    --border: #e3e5ec; --accent: #2454ff; --accent-soft: #eaf0ff;
-    --away-fill: #d8dbe6; --good: #1a8a4a; --bad: #c22b3a; --shadow: 0 1px 2px rgba(20,22,31,0.04), 0 10px 30px rgba(20,22,31,0.06);
-    --radius: 14px; --radius-sm: 10px;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #0b0d13; --bg-elevated: #12141d; --card-bg: #171a25;
-      --text: #e9eaf0; --text-muted: #9498a8; --text-faint: #666b7a;
-      --border: #262a38; --accent: #6690ff; --accent-soft: #1c2540;
-      --away-fill: #2c3142; --good: #34d17c; --bad: #ef5a68; --shadow: 0 1px 2px rgba(0,0,0,0.3), 0 10px 30px rgba(0,0,0,0.35);
-    }
-  }
-  * { box-sizing: border-box; }
-  body {
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Arial, sans-serif;
-    background: var(--bg); color: var(--text); margin: 0; padding: 0 20px 80px;
-  }
-  .wrap { max-width: 900px; margin: 0 auto; }
-  header { padding: 48px 0 28px; }
-  header .kicker { font-size: 0.78rem; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase;
-    color: var(--accent); margin-bottom: 6px; }
-  h1 { font-size: 1.8rem; margin: 0 0 6px; letter-spacing: -0.02em; }
-  p.sub { color: var(--text-muted); margin: 0; font-size: 0.95rem; line-height: 1.5; max-width: 560px; }
-
-  h2.section-title { font-size: 1.02rem; margin: 40px 0 14px; display: flex; align-items: baseline; gap: 10px; }
-  h2.section-title .count { font-size: 0.8rem; font-weight: 500; color: var(--text-faint); }
-
-  /* ---- stat strip ---- */
-  .stat-strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
-  .stat-tile { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
-               box-shadow: var(--shadow); padding: 14px 16px; }
-  .stat-tile .label { font-size: 0.72rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em;
-                       color: var(--text-faint); margin-bottom: 6px; }
-  .stat-tile .value { font-size: 1.35rem; font-weight: 700; }
-  .stat-tile .value.up { color: var(--good); }
-  .stat-tile .delta { font-size: 0.78rem; color: var(--text-muted); margin-top: 2px; }
-
-  /* ---- date nav ---- */
-  .date-nav { display: flex; align-items: center; gap: 8px; margin-bottom: 16px; }
-  .date-nav button:not(.chip) { margin-top: 0; width: 34px; height: 34px; padding: 0; border-radius: 8px;
-    background: var(--card-bg); color: var(--text); border: 1px solid var(--border); font-size: 1.1rem;
-    display: flex; align-items: center; justify-content: center; }
-  .date-nav button:not(.chip):hover { border-color: var(--accent); color: var(--accent); }
-  .date-nav input[type="date"] { font-size: 0.88rem; padding: 8px 10px; border-radius: 8px;
-    border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); }
-  .date-nav .chip { margin-top: 0; }
-
-  /* ---- game grid ---- */
-  .game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 14px; }
-  .game-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius);
-               box-shadow: var(--shadow); padding: 18px; position: relative; overflow: hidden;
-               cursor: pointer; transition: transform 0.12s, box-shadow 0.12s; }
-  .game-card:hover { transform: translateY(-2px); box-shadow: 0 2px 4px rgba(20,22,31,0.06), 0 14px 34px rgba(20,22,31,0.1); }
-  .game-card:active { transform: translateY(0); }
-  .game-card .accent-edge { position: absolute; left: 0; top: 0; bottom: 0; width: 4px; }
-  .team-row { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-  .team-id { display: flex; align-items: center; gap: 9px; }
-  .team-id img { width: 26px; height: 26px; object-fit: contain; }
-  .team-id .names { line-height: 1.2; }
-  .team-id .name { font-size: 0.88rem; font-weight: 600; }
-  .team-id .record { font-size: 0.72rem; color: var(--text-faint); }
-  .team-id .split { font-size: 0.68rem; color: var(--text-faint); opacity: 0.8; }
-  .team-id .prob { font-size: 0.95rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .at-sign { text-align: center; font-size: 0.7rem; color: var(--text-faint); margin: 2px 0; }
-
-  .mini-bar { height: 6px; border-radius: 4px; background: var(--away-fill); overflow: hidden; display: flex;
-              margin: 10px 0 10px; }
-  .mini-bar .fill { height: 100%; }
-  .card-why { font-size: 0.78rem; color: var(--text-muted); line-height: 1.4; }
-  .card-nodata { font-size: 0.8rem; color: var(--text-faint); font-style: italic; }
-  .card-date { font-size: 0.7rem; color: var(--text-faint); position: absolute; top: 16px; right: 16px; }
-
-  /* ---- explorer ---- */
-  details.explorer { margin-top: 40px; background: var(--card-bg); border: 1px solid var(--border);
-                      border-radius: var(--radius); box-shadow: var(--shadow); }
-  details.explorer summary { cursor: pointer; padding: 16px 20px; font-weight: 600; font-size: 0.92rem;
-                              list-style: none; display: flex; align-items: center; justify-content: space-between; }
-  details.explorer summary::-webkit-details-marker { display: none; }
-  details.explorer summary::after { content: '\\2304'; font-size: 1.1rem; color: var(--text-faint); transition: transform 0.15s; }
-  details.explorer[open] summary::after { transform: rotate(180deg); }
-  .explorer-body { padding: 0 20px 20px; border-top: 1px solid var(--border); padding-top: 18px; }
-
-  select { width: 100%; font-size: 0.95rem; padding: 11px 12px; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text);
-    appearance: none; cursor: pointer; }
-  select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  button { margin-top: 14px; width: 100%; cursor: pointer; background: var(--accent); color: white;
-    font-size: 0.95rem; font-weight: 600; border: none; border-radius: 9px; padding: 12px 18px; transition: opacity 0.15s; }
-  button:disabled { opacity: 0.5; cursor: default; }
-  button:not(:disabled):hover { opacity: 0.9; }
-
-  #answer { margin-top: 18px; opacity: 0; transform: translateY(4px); transition: all 0.25s ease; }
-  #answer.show { opacity: 1; transform: translateY(0); }
-  .result-card { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 18px; }
-  .result-matchup { font-size: 0.85rem; color: var(--text-muted); margin-bottom: 12px; }
-  .result-headline { font-size: 1.25rem; font-weight: 700; margin-bottom: 12px; }
-  .result-headline .pct { color: var(--accent); }
-  .bar { height: 10px; border-radius: 6px; background: var(--away-fill); overflow: hidden; display: flex; }
-  .bar .fill { background: var(--accent); height: 100%; }
-  .bar-labels { display: flex; justify-content: space-between; font-size: 0.78rem; color: var(--text-muted); margin-top: 6px; }
-  .why { margin-top: 14px; font-size: 0.9rem; line-height: 1.5; }
-  .stats-table { margin-top: 14px; width: 100%; border-collapse: collapse; font-size: 0.85rem; }
-  .stats-table th { text-align: left; color: var(--text-muted); font-weight: 600; padding: 6px 8px 6px 0; border-bottom: 1px solid var(--border); }
-  .stats-table td { padding: 8px 8px 8px 0; border-bottom: 1px solid var(--border); }
-  .stats-table tr:last-child td { border-bottom: none; }
-  .no-data { color: var(--text-muted); font-size: 0.9rem; }
-
-  footer { margin-top: 48px; padding-top: 20px; border-top: 1px solid var(--border);
-           font-size: 0.78rem; color: var(--text-faint); line-height: 1.6; }
-  footer code { background: var(--bg-elevated); padding: 1px 5px; border-radius: 4px; }
-  .empty-state { color: var(--text-faint); font-size: 0.9rem; padding: 20px 0; }
-
-  /* ---- ask/picks card ---- */
-  .ask-row { display: flex; gap: 10px; }
-  .ask-row input { flex: 1; font-size: 0.95rem; padding: 11px 14px; border-radius: 9px;
-    border: 1px solid var(--border); background: var(--bg-elevated); color: var(--text); }
-  .ask-row input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
-  .ask-row button { margin-top: 0; width: auto; white-space: nowrap; }
-  .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
-  .chip { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 999px;
-          padding: 6px 12px; font-size: 0.78rem; color: var(--text-muted); cursor: pointer; }
-  .chip:hover { color: var(--text); border-color: var(--accent); }
-  .pick-message { font-size: 0.85rem; color: var(--text-muted); margin: 16px 0 10px; }
-  .pick-row { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
-  .pick-row:last-child { border-bottom: none; }
-  .pick-rank { width: 24px; height: 24px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
-               font-size: 0.75rem; font-weight: 700; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .pick-info { flex: 1; min-width: 0; }
-  .pick-team { font-size: 0.92rem; font-weight: 600; }
-  .pick-matchup { font-size: 0.75rem; color: var(--text-faint); }
-  .pick-prob { font-size: 1rem; font-weight: 700; color: var(--accent); font-variant-numeric: tabular-nums; }
-
-  /* ---- live scoreboard ---- */
-  .live-card { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius);
-               box-shadow: var(--shadow); padding: 16px 18px; position: relative; }
-  .live-badge { display: inline-flex; align-items: center; gap: 5px; font-size: 0.68rem; font-weight: 700;
-                text-transform: uppercase; letter-spacing: 0.04em; color: var(--bad); }
-  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--bad); animation: pulse 1.4s infinite; }
-  @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-  .live-status { font-size: 0.7rem; color: var(--text-faint); font-weight: 600; text-transform: uppercase; }
-  .live-team-row { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
-  .live-team-row img { width: 24px; height: 24px; object-fit: contain; margin-right: 8px; }
-  .live-team-row .lt-name { font-size: 0.88rem; font-weight: 600; flex: 1; display: flex; align-items: center; }
-  .live-team-row .lt-score { font-size: 1.1rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .live-team-row.batting .lt-name { color: var(--accent); }
-
-  /* ---- tabs ---- */
-  .tab-bar { display: flex; gap: 8px; margin-bottom: 28px; }
-  .tab-btn { background: var(--card-bg); border: 1px solid var(--border); border-radius: 999px;
-             padding: 8px 18px; font-size: 0.85rem; font-weight: 600; cursor: pointer;
-             color: var(--text-muted); transition: all 0.12s; }
-  .tab-btn:hover { color: var(--text); }
-  .tab-btn.active { background: var(--accent); color: white; border-color: var(--accent); }
-
-  /* ---- teams page ---- */
-  .team-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 10px; }
-  .team-tile { background: var(--card-bg); border: 1px solid var(--border); border-radius: var(--radius-sm);
-               box-shadow: var(--shadow); padding: 14px 10px; text-align: center; cursor: pointer;
-               transition: transform 0.12s, outline-color 0.12s; outline: 2px solid transparent; outline-offset: -1px; }
-  .team-tile:hover { transform: translateY(-2px); }
-  .team-tile.selected { outline-color: var(--accent); }
-  .team-tile img { width: 34px; height: 34px; object-fit: contain; margin-bottom: 8px; }
-  .team-tile .name { font-size: 0.78rem; font-weight: 600; line-height: 1.25; }
-  .team-tile .record { font-size: 0.72rem; color: var(--text-faint); margin-top: 4px; }
-
-  .team-detail { margin-top: 24px; background: var(--card-bg); border: 1px solid var(--border);
-                 border-radius: var(--radius); box-shadow: var(--shadow); padding: 22px; display: none; }
-  .team-detail-header { display: flex; align-items: center; gap: 14px; margin-bottom: 16px;
-                         padding-bottom: 16px; border-bottom: 1px solid var(--border); }
-  .team-detail-header img { width: 44px; height: 44px; object-fit: contain; }
-  .team-detail-header .name { font-size: 1.15rem; font-weight: 700; }
-  .team-detail-header .record { font-size: 0.85rem; color: var(--text-muted); }
-
-  .game-row { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--border);
-              font-size: 0.85rem; }
-  .game-row:last-child { border-bottom: none; }
-  .game-row .gr-date { color: var(--text-faint); font-size: 0.75rem; width: 78px; flex-shrink: 0; }
-  .game-row .gr-opp { display: flex; align-items: center; gap: 8px; flex: 1; min-width: 0; }
-  .game-row .gr-opp img { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
-  .game-row .gr-opp .vs { color: var(--text-faint); font-size: 0.75rem; flex-shrink: 0; }
-  .game-row .gr-score { font-variant-numeric: tabular-nums; font-weight: 600; text-align: right; white-space: nowrap; }
-  .badge-w { color: var(--good); font-weight: 700; }
-  .badge-l { color: var(--bad); font-weight: 700; }
-
-  /* ---- roster / players ---- */
-  .roster-section { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--border); }
-  .roster-section h4 { font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.04em;
-                        color: var(--text-faint); margin: 0 0 8px; }
-  .roster-list { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
-  .roster-pill { background: var(--bg-elevated); border: 1px solid var(--border); border-radius: 999px;
-                 padding: 5px 12px; font-size: 0.78rem; cursor: pointer; color: var(--text); }
-  .roster-pill:hover { border-color: var(--accent); color: var(--accent); }
-  .roster-pill.selected { background: var(--accent); color: white; border-color: var(--accent); }
-  .player-detail { margin-top: 6px; padding: 16px; background: var(--bg-elevated);
-                    border-radius: var(--radius-sm); display: none; }
-  .player-detail .name { font-weight: 700; font-size: 1rem; margin-bottom: 12px; }
-  .player-stat-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
-  .player-stat-col h5 { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.03em;
-                         color: var(--text-faint); margin: 0 0 8px; }
-  .player-stat-row { display: flex; justify-content: space-between; font-size: 0.85rem;
-                      padding: 5px 0; border-bottom: 1px solid var(--border); }
-  .player-stat-row:last-child { border-bottom: none; }
-</style>
-</head>
-<body>
-<div class="wrap">
-  <header>
-    <div class="kicker">Real data &middot; real model &middot; MLB Stats API</div>
-    <h1>&#9918; MLB Win Predictor</h1>
-    <p class="sub" id="subHeadline">A logistic regression trained on completed games, validated with
-      5-fold chronological cross-validation against a season-record-only baseline.</p>
-  </header>
-
-  <div class="tab-bar">
-    <button class="tab-btn active" data-page="predictions" onclick="showPage('predictions')">Predictions</button>
-    <button class="tab-btn" data-page="teams" onclick="showPage('teams')">Teams</button>
-    <button class="tab-btn" data-page="live" onclick="showPage('live')">Live</button>
-  </div>
-
-  <div id="page-predictions">
-    <h2 class="section-title">Ask for picks</h2>
-    <div class="card">
-      <div class="ask-row">
-        <input type="text" id="pickQuery" placeholder='e.g. &quot;3 best picks for today&quot; or &quot;best upset on 8/14&quot;'>
-        <button id="pickAskBtn">Ask</button>
-      </div>
-      <div class="chip-row">
-        <button class="chip" onclick="setPickQuery('3 best picks for today')">3 best picks today</button>
-        <button class="chip" onclick="setPickQuery('5 best picks for today')">5 best picks today</button>
-        <button class="chip" onclick="setPickQuery('best upset today')">Best upset today</button>
-        <button class="chip" onclick="setPickQuery('3 best picks for tomorrow')">3 best picks tomorrow</button>
-        <button class="chip" onclick="setPickQuery('3 best chance for 2+ hits today')">Best 2+ hits today</button>
-        <button class="chip" onclick="setPickQuery('3 best chance for a home run today')">Best HR chance today</button>
-        <button class="chip" onclick="setPickQuery('3 best chance for 2+ RBI today')">Best 2+ RBI today</button>
-        <button class="chip" onclick="setPickQuery('3 best chance for 3+ total bases today')">Best 3+ bases today</button>
-        <button class="chip" onclick="setPickQuery('3 best chance for 2+ strikeouts today')">Best 2+ Ks today</button>
-      </div>
-      <div id="pickAnswer"></div>
-    </div>
-
-    <h2 class="section-title">Model performance <span class="count" id="statSubtitle"></span></h2>
-    <div class="stat-strip" id="statStrip"></div>
-
-    <h2 class="section-title">Top 3 picks accuracy <span class="count" id="pickAccSubtitle"></span></h2>
-    <div class="card" id="pickAccCard"><div class="empty-state">Loading&hellip;</div></div>
-
-    <h2 class="section-title" id="gamesTitle">Today's games <span class="count" id="todayCount"></span></h2>
-    <div class="date-nav">
-      <button id="datePrevBtn" title="Previous day">&#8249;</button>
-      <input type="date" id="dateInput">
-      <button id="dateNextBtn" title="Next day">&#8250;</button>
-      <button id="dateTodayBtn" class="chip">Today</button>
-    </div>
-    <div class="game-grid" id="todayGrid"><div class="empty-state">Loading games&hellip;</div></div>
-
-    <details class="explorer">
-      <summary>Explore any other scheduled or postponed game</summary>
-      <div class="explorer-body">
-        <select id="gameSelect"><option>Loading games&hellip;</option></select>
-        <button id="askBtn" disabled>Ask the model</button>
-        <div id="answer"></div>
-      </div>
-    </details>
-  </div>
-
-  <div id="page-teams" style="display:none">
-    <h2 class="section-title">All teams <span class="count" id="teamsSeasonLabel"></span></h2>
-    <div class="team-grid" id="teamGrid"><div class="empty-state">Loading teams&hellip;</div></div>
-    <div class="team-detail" id="teamDetail"></div>
-  </div>
-
-  <div id="page-live" style="display:none">
-    <h2 class="section-title">Live scoreboard <span class="count" id="liveUpdated"></span></h2>
-    <div class="game-grid" id="liveGrid"><div class="empty-state">Loading live scores&hellip;</div></div>
-  </div>
-
-  <footer>
-    Data: MLB Stats API (statsapi.mlb.com), live standings &amp; probable-pitcher ERA. Team logos via mlbstatic.com.
-    Model retrains on every server start &mdash; run <code>ingest_mlb_stats.py</code> to refresh completed
-    games, then restart this app. Postponed games are tracked for visibility but never feed win%,
-    hot-streak, or head-to-head calculations.
-  </footer>
-</div>
-
-<script>
-let TEAM_COLORS = {};
-
-function fmtPct(p) { return (p * 100).toFixed(1) + '%'; }
-function fmtNum(v, digits) { return (v === null || v === undefined) ? '\\u2013' : v.toFixed(digits); }
-function teamColor(id) { return TEAM_COLORS[id] || '#8a8f9e'; }
-function logoUrl(id) { return `https://www.mlbstatic.com/team-logos/${id}.svg`; }
-
-function renderStats(s) {
-  const strip = document.getElementById('statStrip');
-  const deltaAcc = ((s.model_accuracy - s.baseline_accuracy) * 100).toFixed(1);
-  document.getElementById('statSubtitle').textContent =
-    `\\u2014 ${s.n_games.toLocaleString()} games, ${s.date_range[0]} to ${s.date_range[1]}`;
-  document.getElementById('subHeadline').textContent =
-    `A logistic regression trained on ${s.n_games.toLocaleString()} completed games ` +
-    `(${s.date_range[0]} to ${s.date_range[1]}), using ${s.features.map(f => f.replace('_diff','')).join(' + ')}, ` +
-    `validated with 5-fold chronological cross-validation against a season-record-only baseline.`;
-  strip.innerHTML = `
-    <div class="stat-tile">
-      <div class="label">Model accuracy</div>
-      <div class="value up">${(s.model_accuracy * 100).toFixed(1)}%</div>
-      <div class="delta">+${deltaAcc} pts vs baseline</div>
-    </div>
-    <div class="stat-tile">
-      <div class="label">Baseline accuracy</div>
-      <div class="value">${(s.baseline_accuracy * 100).toFixed(1)}%</div>
-      <div class="delta">season record only</div>
-    </div>
-    <div class="stat-tile">
-      <div class="label">Log loss</div>
-      <div class="value">${s.log_loss.toFixed(3)}</div>
-      <div class="delta">lower is better</div>
-    </div>
-    <div class="stat-tile">
-      <div class="label">Brier score</div>
-      <div class="value">${s.brier_score.toFixed(3)}</div>
-      <div class="delta">0.25 = coin flip</div>
-    </div>
-    <div class="stat-tile">
-      <div class="label">Features used</div>
-      <div class="value" style="font-size:0.95rem; line-height:1.3;">${s.features.map(f => f.replace('_diff','')).join(' + ')}</div>
-      <div class="delta">won a ${Object.keys(s.ablation).length}-way ablation</div>
-    </div>`;
-}
-
-let PICK_ACC_DATA = {};
-async function toggleGameDetail(pk) {
-  const row = document.getElementById('gd-' + pk);
-  if (!row.hidden) { row.hidden = true; return; }
-  row.hidden = false;
-  const body = document.getElementById('gd-body-' + pk);
-  if (body.dataset.loaded) return;
-  const g = (PICK_ACC_DATA.games || []).find(x => x.game_pk === pk);
-  body.innerHTML = 'Loading pitchers\u2026';
-  let names = {};
-  try {
-    const res = await fetch('/api/game_pitchers/' + pk);
-    if (res.ok) names = await res.json();
-  } catch (e) {}
-  const side = (label, team, name, era, rec) => `<div style="flex:1; min-width:200px;">
-      <div style="font-weight:600;">${team} <span class="count">(${label})</span></div>
-      <div>Record entering game: <b>${rec || '\u2013'}</b></div>
-      <div>Starter: <b>${name || 'not available'}</b></div>
-      <div>Starter ERA (season, before this game): <b>${era.toFixed(2)}</b></div>
-    </div>`;
-  body.innerHTML = `<div style="display:flex; gap:24px; flex-wrap:wrap; padding:8px 0;">
-    ${side('away', g.away_name, names.away, g.away_era, g.away_record)}
-    ${side('home', g.home_name, names.home, g.home_era, g.home_record)}
-  </div>`;
-  body.dataset.loaded = '1';
-}
-
-function renderPickAccuracy(d) {
-  PICK_ACC_DATA = d || {};
-  const card = document.getElementById('pickAccCard');
-  const subtitle = document.getElementById('pickAccSubtitle');
-  if (!d || !d.available) {
-    subtitle.textContent = '';
-    card.innerHTML = `<div class="empty-state">${d && d.reason ? d.reason : 'Not available yet.'}</div>`;
-    return;
-  }
-  subtitle.textContent = `\\u2014 ${d.date_range[0]} to ${d.date_range[1]}, updates daily`;
-  const pct = (d.top_accuracy * 100).toFixed(1);
-  const rows = d.by_day.map(day => {
-    const dayPct = day.top_total ? (100 * day.top_correct / day.top_total).toFixed(0) : '\\u2013';
-    return `<tr>
-      <td>${day.date}</td>
-      <td>${day.top_correct}/${day.top_total} (${dayPct}%)</td>
-      <td>${day.overall_correct}/${day.overall_total}</td>
-    </tr>`;
-  }).join('');
-  card.innerHTML = `
-    <div class="stat-strip">
-      <div class="stat-tile">
-        <div class="label">Top ${d.top_n} picks/day</div>
-        <div class="value up">${pct}%</div>
-        <div class="delta">${d.top_correct}/${d.top_total} over ${d.window_days} days</div>
-      </div>
-      <div class="stat-tile">
-        <div class="label">All games (same window)</div>
-        <div class="value">${(d.overall_accuracy * 100).toFixed(1)}%</div>
-        <div class="delta">${d.overall_correct}/${d.overall_total}, for comparison</div>
-      </div>
-      <div class="stat-tile">
-        <div class="label">Feature set used</div>
-        <div class="value" style="font-size:0.95rem; line-height:1.3;">${d.feature_set}</div>
-        <div class="delta">trained on games before ${d.train_cutoff}</div>
-      </div>
-    </div>
-    <table class="stats-table">
-      <thead><tr><th>Date</th><th>Top ${d.top_n} picks</th><th>All games that day</th></tr></thead>
-      <tbody>${rows}</tbody>
-    </table>
-    <details style="margin-top:14px;" open>
-      <summary style="cursor:pointer; font-weight:600;">Every game, scores and our pick (\\u2605 = one of that day's top ${d.top_n})</summary>
-      <div style="max-height:420px; overflow-y:auto;">
-        <table class="stats-table">
-          <thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead>
-          <tbody>${(d.games || []).map(g => `<tr class="game-row" style="cursor:pointer;" onclick="toggleGameDetail(${g.game_pk})">
-            <td>${g.date}</td>
-            <td>${g.away_name} @ ${g.home_name}</td>
-            <td>${g.away_score}\u2013${g.home_score}</td>
-            <td>${g.is_top_pick ? '\u2605 ' : ''}${g.pick} (${(g.pick_prob * 100).toFixed(0)}%)</td>
-            <td style="color:${g.correct ? 'var(--good)' : 'var(--bad, #d9534f)'}; font-weight:600;">${g.correct ? '\u2713 Hit' : '\u2717 Miss'}</td>
-          </tr>
-          <tr id="gd-${g.game_pk}" hidden><td colspan="5" id="gd-body-${g.game_pk}"></td></tr>`).join('')}</tbody>
-        </table>
-      </div>
-    </details>
-    <p class="no-data" style="margin-top:10px;">Honest out-of-sample check: trained once on everything before
-      ${d.train_cutoff}, then graded against real outcomes for each day above -- never retrained on the
-      games being graded. Small daily samples (2-3 picks) mean single-day swings are normal noise, not a trend.</p>`;
-}
-
-function splitLine(split) {
-  if (!split || (!split.home && !split.away)) return '';
-  return `H ${split.home || '\\u2013'} &middot; A ${split.away || '\\u2013'}`;
-}
-
-function gameCardHTML(g) {
-  const homeColor = teamColor(g.home_team_id), awayColor = teamColor(g.away_team_id);
-  if (!g.available) {
-    return `<div class="game-card" onclick="openGame(${g.game_pk})">
-      <div class="accent-edge" style="background:${awayColor}"></div>
-      <div class="card-date">${g.date}</div>
-      <div class="team-row"><div class="team-id"><img src="${logoUrl(g.away_team_id)}" onerror="this.style.visibility='hidden'">
-        <div class="names"><div class="name">${g.away_name}</div><div class="record">${g.away_record || ''}</div>
-        <div class="split">${splitLine(g.away_split)}</div></div></div></div>
-      <div class="at-sign">@</div>
-      <div class="team-row"><div class="team-id"><img src="${logoUrl(g.home_team_id)}" onerror="this.style.visibility='hidden'">
-        <div class="names"><div class="name">${g.home_name}</div><div class="record">${g.home_record || ''}</div>
-        <div class="split">${splitLine(g.home_split)}</div></div></div></div>
-      <div class="card-nodata" style="margin-top:10px;">${g.reason}</div>
-    </div>`;
-  }
-  const homePct = g.home_win_prob * 100;
-  const edgeColor = g.home_win_prob >= 0.5 ? homeColor : awayColor;
-  return `<div class="game-card" onclick="openGame(${g.game_pk})">
-    <div class="accent-edge" style="background:${edgeColor}"></div>
-    <div class="card-date">${g.date === new Date().toISOString().slice(0,10) ? 'Today' : g.date}</div>
-    <div class="team-row">
-      <div class="team-id"><img src="${logoUrl(g.away_team_id)}" onerror="this.style.visibility='hidden'">
-        <div class="names"><div class="name">${g.away_name}</div><div class="record">${g.away_record || ''}</div>
-        <div class="split">${splitLine(g.away_split)}</div></div></div>
-      <div class="prob">${fmtPct(1 - g.home_win_prob)}</div>
-    </div>
-    <div class="mini-bar"><div class="fill" style="width:${(100-homePct).toFixed(1)}%; background:${awayColor}"></div><div class="fill" style="width:${homePct.toFixed(1)}%; background:${homeColor}"></div></div>
-    <div class="team-row">
-      <div class="team-id"><img src="${logoUrl(g.home_team_id)}" onerror="this.style.visibility='hidden'">
-        <div class="names"><div class="name">${g.home_name}</div><div class="record">${g.home_record || ''}</div>
-        <div class="split">${splitLine(g.home_split)}</div></div></div>
-      <div class="prob">${fmtPct(g.home_win_prob)}</div>
-    </div>
-    <div class="card-why" style="margin-top:10px;">${g.summary}</div>
-  </div>`;
-}
-
-function categorize(game, today) {
-  if (/postponed/i.test(game.status)) return 'Postponed \\u2014 no makeup date yet';
-  if (game.date === today) return 'Today';
-  const d = new Date(game.date), t = new Date(today);
-  const days = (d - t) / 86400000;
-  if (days > 0 && days <= 7) return 'This week';
-  if (days > 7) return 'Later this season';
-  return 'Other';
-}
-
-let ALL_GAMES = [];
-let TODAY_DATE = '';
-let selectedDate = '';
-
-function renderGameGrid(date) {
-  const dayGames = ALL_GAMES.filter(g => g.date === date && !/postponed/i.test(g.status || ''));
-  document.getElementById('gamesTitle').innerHTML =
-    (date === TODAY_DATE ? "Today's games" : `Games for ${date}`) + ' <span class="count" id="todayCount"></span>';
-  document.getElementById('todayCount').textContent = dayGames.length ? `\\u2014 ${dayGames.length} games` : '';
-  const grid = document.getElementById('todayGrid');
-  grid.innerHTML = dayGames.length
-    ? dayGames.sort((a,b) => (b.home_win_prob||0) - (a.home_win_prob||0)).map(gameCardHTML).join('')
-    : `<div class="empty-state">No games scheduled for ${date} (or none announced/predictable yet).</div>`;
-}
-
-function changeDate(deltaDays) {
-  const d = new Date(selectedDate + 'T00:00:00');
-  d.setDate(d.getDate() + deltaDays);
-  selectedDate = d.toISOString().slice(0, 10);
-  document.getElementById('dateInput').value = selectedDate;
-  renderGameGrid(selectedDate);
-}
-
-function goToToday() {
-  selectedDate = TODAY_DATE;
-  document.getElementById('dateInput').value = TODAY_DATE;
-  renderGameGrid(selectedDate);
-}
-
-async function loadGames() {
-  const res = await fetch('/api/games');
-  const { today, games, team_colors } = await res.json();
-  TEAM_COLORS = team_colors;
-  ALL_GAMES = games;
-  TODAY_DATE = today;
-  selectedDate = today;
-  document.getElementById('dateInput').value = today;
-  renderGameGrid(selectedDate);
-
-  document.getElementById('datePrevBtn').addEventListener('click', () => changeDate(-1));
-  document.getElementById('dateNextBtn').addEventListener('click', () => changeDate(1));
-  document.getElementById('dateTodayBtn').addEventListener('click', goToToday);
-  document.getElementById('dateInput').addEventListener('change', e => {
-    selectedDate = e.target.value;
-    renderGameGrid(selectedDate);
-  });
-
-  const select = document.getElementById('gameSelect');
-  select.innerHTML = '';
-  const groups = {};
-  games.forEach(g => { const cat = categorize(g, today); (groups[cat] = groups[cat] || []).push(g); });
-  const order = ['Today', 'This week', 'Later this season', 'Postponed \\u2014 no makeup date yet', 'Other'];
-  order.filter(cat => groups[cat]).forEach(cat => {
-    const optgroup = document.createElement('optgroup');
-    optgroup.label = cat;
-    groups[cat].forEach(g => {
-      const opt = document.createElement('option');
-      opt.value = g.game_pk;
-      opt.textContent = `${g.date} \\u2014 ${g.matchup}`;
-      optgroup.appendChild(opt);
-    });
-    select.appendChild(optgroup);
-  });
-  document.getElementById('askBtn').disabled = games.length === 0;
-}
-
-async function loadStats() {
-  const res = await fetch('/api/stats');
-  renderStats(await res.json());
-}
-
-async function loadPickAccuracy(retriesLeft = 6) {
-  const res = await fetch('/api/pick_accuracy');
-  const data = await res.json();
-  renderPickAccuracy(data);
-  if (!data.available && retriesLeft > 0) {
-    setTimeout(() => loadPickAccuracy(retriesLeft - 1), 15000);
-  }
-}
-
-async function ask(explicitGamePk) {
-  const select = document.getElementById('gameSelect');
-  const gamePk = explicitGamePk !== undefined ? explicitGamePk : select.value;
-  if (explicitGamePk !== undefined) select.value = explicitGamePk;
-
-  const btn = document.getElementById('askBtn');
-  btn.disabled = true;
-  btn.textContent = 'Asking\\u2026';
-  const res = await fetch(`/api/predict/${gamePk}`);
-  const data = await res.json();
-  const box = document.getElementById('answer');
-  box.classList.remove('show');
-
-  if (!data.available) {
-    box.innerHTML = `<div class="result-card">
-      <div class="result-matchup">${data.matchup} &middot; ${data.date}</div>
-      <div class="no-data">${data.reason}</div>
-    </div>`;
-  } else {
-    const homePct = data.home_win_prob * 100;
-    const favoredPct = data.home_win_prob >= 0.5 ? homePct : 100 - homePct;
-    const hp = data.home_pitcher, ap = data.away_pitcher;
-    box.innerHTML = `<div class="result-card">
-      <div class="result-matchup">${data.matchup} &middot; ${data.date}</div>
-      <div class="result-headline">${data.favored_team} <span class="pct">${favoredPct.toFixed(1)}%</span></div>
-      <div class="bar"><div class="fill" style="width:${homePct.toFixed(1)}%"></div></div>
-      <div class="bar-labels"><span>${data.home_name} ${fmtPct(data.home_win_prob)}</span>
-        <span>${data.away_name} ${fmtPct(1 - data.home_win_prob)}</span></div>
-      <div class="why">${data.summary}</div>
-      <table class="stats-table">
-        <tr><th></th><th>${data.home_name}</th><th>${data.away_name}</th></tr>
-        <tr><td>Record</td><td>${data.home_record || '\\u2013'}</td><td>${data.away_record || '\\u2013'}</td></tr>
-        <tr><td>Home record</td><td>${(data.home_split && data.home_split.home) || '\\u2013'}</td><td>${(data.away_split && data.away_split.home) || '\\u2013'}</td></tr>
-        <tr><td>Away record</td><td>${(data.home_split && data.home_split.away) || '\\u2013'}</td><td>${(data.away_split && data.away_split.away) || '\\u2013'}</td></tr>
-        <tr><td>Season win%</td><td>${fmtNum(data.stats.home_win_pct, 3)}</td><td>${fmtNum(data.stats.away_win_pct, 3)}</td></tr>
-        <tr><td>Pythagorean win%</td><td>${fmtNum(data.stats.home_pyth_pct, 3)}</td><td>${fmtNum(data.stats.away_pyth_pct, 3)}</td></tr>
-        ${hp && ap ? `<tr><td>Starter</td><td>${hp.name} (${data.stats.home_hand || '?'})</td><td>${ap.name} (${data.stats.away_hand || '?'})</td></tr>` : ''}
-        <tr><td>Starter ERA</td><td>${fmtNum(data.stats.home_era, 2)}</td><td>${fmtNum(data.stats.away_era, 2)}</td></tr>
-        <tr><td>Starter FIP</td><td>${fmtNum(data.stats.home_fip, 2)}</td><td>${fmtNum(data.stats.away_fip, 2)}</td></tr>
-        ${hp && ap ? `<tr><td>Starter W-L</td><td>${hp.wins}-${hp.losses}</td><td>${ap.wins}-${ap.losses}</td></tr>` : ''}
-        ${hp && ap ? `<tr><td>WHIP</td><td>${hp.whip.toFixed(2)}</td><td>${ap.whip.toFixed(2)}</td></tr>` : ''}
-        ${hp && ap ? `<tr><td>Strikeouts</td><td>${hp.strikeouts}</td><td>${ap.strikeouts}</td></tr>` : ''}
-        ${hp && ap ? `<tr><td>Innings pitched</td><td>${hp.innings_pitched}</td><td>${ap.innings_pitched}</td></tr>` : ''}
-        <tr><td>Team OPS</td><td>${fmtNum(data.stats.home_ops, 3)}</td><td>${fmtNum(data.stats.away_ops, 3)}</td></tr>
-        <tr><td>OPS vs opp. hand</td><td>${fmtNum(data.stats.home_ops_vs_hand, 3)}</td><td>${fmtNum(data.stats.away_ops_vs_hand, 3)}</td></tr>
-        <tr><td>Bullpen fatigue (last 3)</td><td>${fmtNum(data.stats.home_bullpen_fatigue, 2)} IP</td><td>${fmtNum(data.stats.away_bullpen_fatigue, 2)} IP</td></tr>
-      </table>
-    </div>`;
-  }
-  requestAnimationFrame(() => box.classList.add('show'));
-  btn.disabled = false;
-  btn.textContent = 'Ask the model';
-}
-
-function openGame(gamePk) {
-  const explorer = document.querySelector('details.explorer');
-  explorer.open = true;
-  ask(gamePk);
-  explorer.scrollIntoView({ behavior: 'smooth', block: 'start' });
-}
-
-let teamsLoaded = false;
-let livePollHandle = null;
-
-function showPage(name) {
-  document.getElementById('page-predictions').style.display = name === 'predictions' ? '' : 'none';
-  document.getElementById('page-teams').style.display = name === 'teams' ? '' : 'none';
-  document.getElementById('page-live').style.display = name === 'live' ? '' : 'none';
-  document.querySelectorAll('.tab-btn').forEach(b => b.classList.toggle('active', b.dataset.page === name));
-  if (name === 'teams' && !teamsLoaded) { teamsLoaded = true; loadTeams(); }
-
-  if (name === 'live') {
-    loadLive();
-    if (!livePollHandle) livePollHandle = setInterval(loadLive, 20000);
-  } else if (livePollHandle) {
-    clearInterval(livePollHandle);
-    livePollHandle = null;
-  }
-}
-
-async function loadLive() {
-  const res = await fetch('/api/live');
-  const { date, games } = await res.json();
-  document.getElementById('liveUpdated').textContent =
-    `\\u2014 ${date}, updated ${new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`;
-  const grid = document.getElementById('liveGrid');
-  if (!games.length) {
-    grid.innerHTML = '<div class="empty-state">No games today.</div>';
-    return;
-  }
-  grid.innerHTML = games.map(g => {
-    const isLive = g.abstract_state === 'Live';
-    const isFinal = g.abstract_state === 'Final';
-    let statusHtml;
-    if (isLive) {
-      statusHtml = `<span class="live-badge"><span class="live-dot"></span>Live</span>
-        <span class="live-status">${g.inning_state || ''} ${g.inning_ordinal || ''}</span>`;
-    } else if (isFinal) {
-      statusHtml = `<span class="live-status">Final</span>`;
-    } else {
-      statusHtml = `<span class="live-status">${g.status}</span>`;
-    }
-    const awayBatting = isLive && g.is_top_inning;
-    const homeBatting = isLive && !g.is_top_inning;
-    const score = (s) => (s === null || s === undefined) ? '' : s;
-    return `<div class="live-card">
-      ${statusHtml}
-      <div class="live-team-row ${awayBatting ? 'batting' : ''}">
-        <div class="lt-name"><img src="${logoUrl(g.away_team_id)}" onerror="this.style.visibility='hidden'">${g.away_name}</div>
-        <div class="lt-score">${score(g.away_score)}</div>
-      </div>
-      <div class="live-team-row ${homeBatting ? 'batting' : ''}">
-        <div class="lt-name"><img src="${logoUrl(g.home_team_id)}" onerror="this.style.visibility='hidden'">${g.home_name}</div>
-        <div class="lt-score">${score(g.home_score)}</div>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function setPickQuery(q) {
-  document.getElementById('pickQuery').value = q;
-  askPicks();
-}
-
-async function askPicks() {
-  const input = document.getElementById('pickQuery');
-  const query = input.value.trim();
-  if (!query) return;
-  const btn = document.getElementById('pickAskBtn');
-  btn.disabled = true;
-  btn.textContent = 'Thinking\\u2026';
-  const res = await fetch('/api/ask', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }),
-  });
-  const data = await res.json();
-  const box = document.getElementById('pickAnswer');
-  if (!data.picks || !data.picks.length) {
-    box.innerHTML = `<div class="pick-message">${data.message || 'No picks found.'}</div>`;
-  } else if (data.mode === 'prop') {
-    box.innerHTML = `<div class="pick-message">${data.message}</div>` +
-      data.picks.map((p, i) => `
-        <div class="pick-row">
-          <div class="pick-rank">${i + 1}</div>
-          <div class="pick-info">
-            <div class="pick-team">${p.player} <span style="color:var(--text-faint); font-weight:400;">(${p.team})</span></div>
-            <div class="pick-matchup">${p.detail}</div>
-          </div>
-          <div class="pick-prob">${(p.probability * 100).toFixed(1)}%</div>
-        </div>`).join('');
-  } else {
-    box.innerHTML = `<div class="pick-message">${data.message}</div>` +
-      data.picks.map((p, i) => `
-        <div class="pick-row">
-          <div class="pick-rank">${i + 1}</div>
-          <div class="pick-info">
-            <div class="pick-team">${p.pick}</div>
-            <div class="pick-matchup">${p.matchup} &middot; ${p.date}</div>
-          </div>
-          <div class="pick-prob">${(p.probability * 100).toFixed(1)}%</div>
-        </div>`).join('');
-  }
-  btn.disabled = false;
-  btn.textContent = 'Ask';
-}
-
-document.getElementById('pickAskBtn').addEventListener('click', askPicks);
-document.getElementById('pickQuery').addEventListener('keydown', e => { if (e.key === 'Enter') askPicks(); });
-
-async function loadTeams() {
-  const res = await fetch('/api/teams');
-  const teams = await res.json();
-  if (teams.length) document.getElementById('teamsSeasonLabel').textContent = `\\u2014 ${teams[0].season} season`;
-  const grid = document.getElementById('teamGrid');
-  grid.innerHTML = teams.map(t => `
-    <div class="team-tile" id="tile-${t.team.team_id}" onclick="showTeam(${t.team.team_id})">
-      <img src="${logoUrl(t.team.team_id)}" onerror="this.style.visibility='hidden'">
-      <div class="name">${t.team.name}</div>
-      <div class="record">${t.record.wins}-${t.record.losses}</div>
-    </div>`).join('');
-}
-
-async function showTeam(teamId) {
-  document.querySelectorAll('.team-tile').forEach(el => el.classList.remove('selected'));
-  const tile = document.getElementById(`tile-${teamId}`);
-  if (tile) tile.classList.add('selected');
-
-  const [teamRes, rosterRes] = await Promise.all([
-    fetch(`/api/team/${teamId}`), fetch(`/api/team/${teamId}/roster`),
-  ]);
-  const data = await teamRes.json();
-  const roster = await rosterRes.json();
-  const detail = document.getElementById('teamDetail');
-
-  const rows = data.games.map(g => {
-    const oppLine = `<img src="${logoUrl(g.opponent_id)}" onerror="this.style.visibility='hidden'">
-      <span class="vs">${g.is_home ? 'vs' : '@'}</span> ${g.opponent_name}`;
-    const scoreHtml = g.status === 'Final'
-      ? `<span class="${g.result === 'W' ? 'badge-w' : 'badge-l'}">${g.result}</span> ${g.team_score}-${g.opp_score}`
-      : `<span style="color:var(--text-faint); font-size:0.78rem;">${g.status}</span>`;
-    return `<div class="game-row">
-      <div class="gr-date">${g.date}</div>
-      <div class="gr-opp">${oppLine}</div>
-      <div class="gr-score">${scoreHtml}</div>
-    </div>`;
-  }).join('');
-
-  const pill = p => `<button class="roster-pill" id="player-${p.player_id}" onclick="showPlayer(${p.player_id})">${p.name}</button>`;
-
-  detail.innerHTML = `
-    <div class="team-detail-header">
-      <img src="${logoUrl(data.team.team_id)}" onerror="this.style.visibility='hidden'">
-      <div>
-        <div class="name">${data.team.name}</div>
-        <div class="record">${data.record.wins}-${data.record.losses}
-          (${(data.record.win_pct * 100).toFixed(1)}%) &middot; ${data.season} season</div>
-      </div>
-    </div>
-    ${rows || '<div class="empty-state">No games found for this team this season.</div>'}
-    <div class="roster-section">
-      <h4>Batters (${roster.batters.length}) &middot; click for stats</h4>
-      <div class="roster-list">${roster.batters.map(pill).join('') || '<span class="empty-state">No batters on active roster.</span>'}</div>
-      <h4>Pitchers (${roster.pitchers.length}) &middot; click for stats</h4>
-      <div class="roster-list">${roster.pitchers.map(pill).join('') || '<span class="empty-state">No pitchers on active roster.</span>'}</div>
-      <div class="player-detail" id="playerDetail"></div>
-    </div>`;
-  detail.style.display = 'block';
-  detail.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
-function statRow(label, value, digits) {
-  if (value === null || value === undefined) return `<div class="player-stat-row"><span>${label}</span><span>&#8211;</span></div>`;
-  const shown = (typeof value === 'number' && digits !== undefined) ? value.toFixed(digits) : value;
-  return `<div class="player-stat-row"><span>${label}</span><span>${shown}</span></div>`;
-}
-
-function battingStatsHtml(s) {
-  if (!s) return '<div class="empty-state">No data.</div>';
-  return statRow('Games', s.games ?? s.games_played) + statRow('AVG', s.avg, 3) + statRow('OBP', s.obp, 3) +
-    statRow('SLG', s.slg, 3) + statRow('OPS', s.ops, 3) + statRow('Hits', s.hits) +
-    statRow('Total bases', s.total_bases) + statRow('Home runs', s.home_runs) + statRow('RBI', s.rbi) +
-    statRow('Strikeouts', s.strikeouts) + statRow('Walks', s.walks) + statRow('Stolen bases', s.stolen_bases);
-}
-
-function pitchingStatsHtml(s) {
-  if (!s) return '<div class="empty-state">No data.</div>';
-  return statRow('Games', s.games ?? s.games_played) + statRow('Innings pitched', s.innings_pitched, 1) +
-    statRow('ERA', s.era, 2) + statRow('WHIP', s.whip, 2) + statRow('Strikeouts', s.strikeouts) +
-    statRow('Walks', s.walks) + statRow('Home runs allowed', s.home_runs) +
-    (s.wins !== undefined ? statRow('W-L', `${s.wins}-${s.losses}`) : '');
-}
-
-async function showPlayer(playerId) {
-  document.querySelectorAll('.roster-pill').forEach(el => el.classList.remove('selected'));
-  const pillEl = document.getElementById(`player-${playerId}`);
-  if (pillEl) pillEl.classList.add('selected');
-
-  const box = document.getElementById('playerDetail');
-  box.style.display = 'block';
-  box.innerHTML = '<div class="empty-state">Loading&hellip;</div>';
-
-  let data;
-  try {
-    const res = await fetch(`/api/player/${playerId}`);
-    data = await res.json();
-  } catch (e) {
-    box.innerHTML = '<div class="empty-state">Request failed -- click the player again to retry.</div>';
-    return;
-  }
-  if (data.error) {
-    box.innerHTML = `<div class="empty-state">${data.error}</div>`;
-    return;
-  }
-  const statsHtml = data.is_pitcher ? pitchingStatsHtml : battingStatsHtml;
-  box.innerHTML = `
-    <div class="name">${data.name} ${data.is_pitcher ? '(Pitcher)' : ''}</div>
-    <div class="player-stat-cols">
-      <div class="player-stat-col"><h5>Season average</h5>${statsHtml(data.season)}</div>
-      <div class="player-stat-col"><h5>Last 10 games</h5>${statsHtml(data.last10)}</div>
-    </div>`;
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-}
-
-document.getElementById('askBtn').addEventListener('click', () => ask());
-loadStats();
-loadPickAccuracy();
-loadGames();
-</script>
-</body>
-</html>
-"""
+_INDEX_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "index.html")
 
 
 @app.route("/")
 def index():
-    return render_template_string(INDEX_HTML)
+    with open(_INDEX_PATH, encoding="utf-8") as f:
+        return Response(f.read(), mimetype="text/html")
 
 
 def load_upcoming(db_path):
