@@ -52,7 +52,7 @@ SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "REMOVED")
 
 @app.before_request
 def require_login():
-    if request.path == "/healthz":
+    if request.path in ("/healthz", "/status"):
         return None
     auth = request.authorization
     if auth and auth.username is not None and auth.password is not None:
@@ -67,7 +67,7 @@ def require_login():
 def warming_up_guard():
     """Hosted mode binds the port immediately and builds STATE in the background (takes a
     few minutes) -- until then, show a self-refreshing page instead of KeyError-ing."""
-    if request.path == "/healthz":
+    if request.path in ("/healthz", "/status"):
         return None
     if not STATE.get("ready"):
         return Response('<meta http-equiv="refresh" content="15"><body style="font-family:sans-serif;'
@@ -80,6 +80,19 @@ def healthz():
     return "ok"
 
 
+@app.route("/status")
+def status():
+    rss = None
+    try:
+        with open("/proc/self/status") as f:
+            rss = next(l.split(":")[1].strip() for l in f if l.startswith("VmRSS"))
+    except Exception:
+        pass
+    return jsonify({**BOOT, "ready": bool(STATE.get("ready")), "uptime_s": int(time.time() - BOOT["started"]),
+                    "memory": rss, "pid": os.getpid(), "threads": threading.active_count()})
+
+
+BOOT = {"stage": "process started", "error": None, "started": time.time()}
 STATE = {}  # populated by init_state(): model, upcoming, standings, era_cache, season, stats, predictions
 
 # Public MLB Stats API team ids -> primary brand color, used for logo tinting and
@@ -1908,6 +1921,7 @@ def init_state(db, season):
     apply_live_starters()
 
     _TEAMS = teams
+    BOOT["stage"] = "ready"
     STATE["ready"] = True
 
 

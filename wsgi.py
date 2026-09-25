@@ -38,11 +38,26 @@ def _catch_up_if_stale():
 
 
 def _boot():
+    import traceback
+    from app import BOOT
+    try:
+        _boot_inner()
+    except Exception:
+        BOOT["error"] = traceback.format_exc()[-1500:]
+        BOOT["stage"] = "FAILED"
+        traceback.print_exc()
+
+
+def _boot_inner():
+    from app import BOOT
+    BOOT["stage"] = "catch-up ingest (pulling new games)"
     try:
         _catch_up_if_stale()
     except Exception as e:
         print(f"Catch-up ingest failed (continuing with existing data): {e}")
+    BOOT["stage"] = "init_state (training model + loading live MLB data)"
     init_state(DB, SEASON)
+    BOOT["stage"] = "starting background threads"
     start_background_threads(DB, SEASON, daily_ingest=True)
 
 
