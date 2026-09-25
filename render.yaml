@@ -13,6 +13,8 @@ services:
     envVars:
       - key: DB_PATH
         value: /data/mlb_real.db
+      - key: PYTHONUNBUFFERED
+        value: "1"
       - key: PYTHON_VERSION
         value: 3.11.9
       - key: SITE_USER

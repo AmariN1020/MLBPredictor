@@ -53,6 +53,7 @@ SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "REMOVED")
 
 @app.before_request
 def require_login():
+    _maybe_start_boot()
     if request.path in ("/healthz", "/status"):
         return None
     auth = request.authorization
@@ -105,7 +106,29 @@ def status():
                     "memory": rss, "pid": os.getpid(), "threads": threading.active_count()})
 
 
-BOOT = {"stage": "process started", "error": None, "started": time.time()}
+BOOT = {"stage": "process started", "error": None, "started": time.time(), "events": []}
+BOOT_FN = None            # set by wsgi.py; started lazily on the first request (see _maybe_start_boot)
+_BOOT_LOCK = threading.Lock()
+_BOOT_STARTED = False
+
+
+def boot_event(msg):
+    BOOT["events"].append(f"{time.strftime('%H:%M:%S')} {msg}")
+    BOOT["events"] = BOOT["events"][-25:]
+
+
+def _maybe_start_boot():
+    """Launch the boot thread from a request thread, i.e. only after gunicorn has finished
+    importing everything -- starting threads during import was getting lost on Render."""
+    global _BOOT_STARTED
+    if _BOOT_STARTED or BOOT_FN is None:
+        return
+    with _BOOT_LOCK:
+        if _BOOT_STARTED:
+            return
+        _BOOT_STARTED = True
+        boot_event("launching boot thread")
+        threading.Thread(target=BOOT_FN, daemon=True, name="boot").start()
 STATE = {}  # populated by init_state(): model, upcoming, standings, era_cache, season, stats, predictions
 
 # Public MLB Stats API team ids -> primary brand color, used for logo tinting and
