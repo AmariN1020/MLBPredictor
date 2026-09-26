@@ -304,6 +304,7 @@ def api_games():
     games = [_with_lineup_status({k: v for k, v in p.items() if k not in ("stats",)})
              for p in STATE["predictions"].values()]
     return jsonify({"today": datetime.date.today().isoformat(), "games": games,
+                     "updated": STATE.get("last_refresh"),
                      "team_colors": TEAM_COLORS})
 
 
@@ -1094,6 +1095,8 @@ def init_state(db, season):
     STATE["pitcher_cache"] = pitcher_cache
     STATE["pitcher_hand_cache"] = pitcher_hand_cache
     STATE["season"] = season
+    STATE["db_path"] = db
+    STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
     STATE["stats"] = stats
 
     print("Precomputing predictions for all upcoming games...")
@@ -1129,26 +1132,73 @@ def start_background_threads(db, season, daily_ingest=False):
         threading.Thread(target=daily_ingest_loop, args=(db, season), daemon=True).start()
 
 
-def daily_ingest_loop(db, season, run_hour_utc=9):
-    """Hosted mode: refresh the data once a day (~5am ET, after the last west-coast game
-    is final) instead of someone running ingest_mlb_stats.py by hand, then rebuild STATE so
-    the site serves the new games. The persistent cache in the db keeps this to ~2 min."""
+_REFRESH_LOCK = threading.Lock()
+
+
+def refresh_data(db, season, reason="scheduled"):
+    """Pull newly completed games, then rebuild everything the site serves from (standings,
+    form, predictions, the 14-day track record). Runs in the background -- the site keeps
+    serving the previous data the whole time and swaps in the new data when done. The lock
+    stops two refreshes (e.g. a scheduled one and a manual one) from running at once."""
     from ingest_mlb_stats import build_dataset
+    if not _REFRESH_LOCK.acquire(blocking=False):
+        boot_event(f"refresh skipped ({reason}): one is already running")
+        return False
+    try:
+        boot_event(f"refresh starting ({reason})")
+        today = datetime.date.today()
+        build_dataset([(f"{season}-03-01", (today + datetime.timedelta(days=14)).isoformat(), season)], db)
+        init_state(db, season)
+        STATE["pick_accuracy"] = compute_rolling_pick_accuracy(db)
+        STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
+        boot_event(f"refresh done ({reason})")
+        return True
+    except Exception as e:
+        boot_event(f"refresh FAILED ({reason}): {type(e).__name__}")
+        print(f"Refresh failed (site keeps serving the previous data): {e}")
+        return False
+    finally:
+        _REFRESH_LOCK.release()
+
+
+# Times (UTC, HH:MM) the data refreshes each day. Override with the INGEST_TIMES_UTC env var.
+#   06:30 UTC = 2:30am ET  -- after the last West Coast games are final: yesterday's results,
+#                             new standings, updated track record
+#   11:00 UTC = 7:00am ET  -- catches late/suspended games and morning probable-pitcher changes
+#   17:00 UTC = 1:00pm ET  -- fresh schedule and standings before the evening slate
+DEFAULT_REFRESH_TIMES = "06:30,11:00,17:00"
+
+
+def daily_ingest_loop(db, season):
+    times = []
+    for t in os.environ.get("INGEST_TIMES_UTC", DEFAULT_REFRESH_TIMES).split(","):
+        try:
+            h, m = t.strip().split(":")
+            times.append((int(h), int(m)))
+        except ValueError:
+            continue
+    times = sorted(times) or [(6, 30)]
     while True:
         now = datetime.datetime.utcnow()
-        nxt = now.replace(hour=run_hour_utc, minute=0, second=0, microsecond=0)
-        if nxt <= now:
-            nxt += datetime.timedelta(days=1)
-        time.sleep((nxt - now).total_seconds())
-        try:
-            today = datetime.date.today()
-            print("Daily ingest starting...")
-            build_dataset([(f"{season}-03-01", (today + datetime.timedelta(days=14)).isoformat(), season)], db)
-            init_state(db, season)
-            STATE["pick_accuracy"] = compute_rolling_pick_accuracy(db)
-            print("Daily ingest + state rebuild done.")
-        except Exception as e:
-            print(f"Daily ingest failed (site keeps serving the previous data): {e}")
+        candidates = [now.replace(hour=h, minute=m, second=0, microsecond=0) for h, m in times]
+        candidates += [c + datetime.timedelta(days=1) for c in candidates]
+        nxt = min(c for c in candidates if c > now)
+        boot_event(f"next scheduled refresh at {nxt.strftime('%H:%M')} UTC")
+        time.sleep(max(1, (nxt - now).total_seconds()))
+        refresh_data(db, season, reason="scheduled")
+
+
+@app.route("/api/refresh", methods=["POST"])
+def api_refresh():
+    """Manually pull the latest games and rebuild, without waiting for the next scheduled
+    time. Returns immediately; the work happens in the background."""
+    if _REFRESH_LOCK.locked():
+        return jsonify({"started": False, "message": "A refresh is already running."}), 409
+    db, season = STATE.get("db_path"), STATE.get("season")
+    if not db:
+        return jsonify({"started": False, "message": "Not ready yet."}), 503
+    threading.Thread(target=refresh_data, args=(db, season, "manual"), daemon=True).start()
+    return jsonify({"started": True, "message": "Refresh started -- new data appears in a few minutes."})
 
 
 def main():

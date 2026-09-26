@@ -333,6 +333,7 @@
 
 <footer>
   <div class="wrap">
+    <div id="updated" style="margin-bottom:8px"></div>
     Predictions are statistical estimates for entertainment and information only &mdash; they are not guarantees and not
     betting or financial advice. MLB data from statsapi.mlb.com; team logos from mlbstatic.com. Not affiliated with or
     endorsed by Major League Baseball.
@@ -471,6 +472,7 @@ $('todayBtn').onclick = () => { selected = TODAY; renderDay(selected); };
 async function loadGames() {
   const data = await getJSON('/api/games');
   TEAM_COLORS = data.team_colors; ALL_GAMES = data.games; TODAY = data.today; selected = TODAY;
+  if (data.updated) $('updated').textContent = 'Data last updated ' + new Date(data.updated).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '.';
   renderDay(selected);
 }
 
