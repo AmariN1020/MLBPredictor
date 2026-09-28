@@ -48,9 +48,13 @@ def fetch_teams():
     ]
 
 
-def fetch_schedule(start_date, end_date):
+POSTSEASON_GAME_TYPES = "F,D,L,W"  # Wild Card, Division Series, League Championship, World Series
+
+
+def fetch_schedule(start_date, end_date, game_types="R"):
     """
-    Pulls every regular-season game in the range, with linescore and probable
+    Pulls every game in the range matching `game_types` (default "R" = regular season
+    only -- what real_games/training has always used), with linescore and probable
     pitchers hydrated, and splits it into two disjoint sets:
       - completed: games with a real final score -- these get an outcome
         (home_won) and are the only games allowed to feed standings, hot-streak,
@@ -59,9 +63,15 @@ def fetch_schedule(start_date, end_date):
         are mid-game). Kept around so the pipeline still knows a matchup is
         coming up, but deliberately carry no score/outcome field, so nothing
         downstream can average them into win/loss stats by accident.
+
+    Pass game_types=POSTSEASON_GAME_TYPES for playoff games -- kept as an explicit opt-in
+    everywhere so postseason games never silently mix into regular-season training data.
+    An undetermined playoff matchup (e.g. a Division Series slot not yet clinched) comes
+    back with a placeholder team id in the thousands, not a real MLB team -- callers should
+    drop those until the matchup is actually set.
     """
     data = _get("/schedule", sportId=1, startDate=start_date, endDate=end_date,
-                hydrate="team,linescore,probablePitcher", gameType="R")
+                hydrate="team,linescore,probablePitcher", gameType=game_types)
     completed, upcoming = [], []
     for date_block in data.get("dates", []):
         for g in date_block.get("games", []):

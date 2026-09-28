@@ -41,6 +41,7 @@ from analyze_win_drivers import run_once as run_win_driver_analysis
 from team_form_features import compute_live_form_all
 from pick_accuracy_tracker import compute_rolling_pick_accuracy
 from ingest_mlb_stats import _get as mlb_get, SESSION as mlb_session
+from ingest_mlb_stats import fetch_schedule, POSTSEASON_GAME_TYPES
 
 app = Flask(__name__)
 
@@ -1068,6 +1069,26 @@ def init_state(db, season):
                          (upcoming["official_date"] <= window_end)].reset_index(drop=True)
     print(f"Filtered upcoming_games {n_before} -> {len(upcoming)} rows "
           f"(kept {window_start}..{window_end}, dropped stale/far-future rows)")
+
+    # Postseason games are never pulled into the db (they'd otherwise mix into
+    # real_games/training) -- fetched live here instead, each daily refresh, and only
+    # once a matchup is actually determined (an undetermined playoff slot comes back
+    # with a placeholder team id, not a real MLB team, so those are dropped).
+    print(f"Checking for postseason games ({window_start}..{window_end})...")
+    try:
+        _, postseason_upcoming = fetch_schedule(window_start, window_end, game_types=POSTSEASON_GAME_TYPES)
+        known_ids = {t["team_id"] for t in teams}
+        name_by_id = {t["team_id"]: t["name"] for t in teams}
+        postseason_rows = [
+            {**g, "home_name": name_by_id[g["home_team_id"]], "away_name": name_by_id[g["away_team_id"]]}
+            for g in postseason_upcoming if g["home_team_id"] in known_ids and g["away_team_id"] in known_ids
+        ]
+        if postseason_rows:
+            print(f"  -> {len(postseason_rows)} postseason game(s) with a determined matchup")
+            upcoming = pd.concat([upcoming, pd.DataFrame(postseason_rows)], ignore_index=True) \
+                .drop_duplicates(subset="game_pk", keep="last")
+    except Exception as e:
+        print(f"  postseason schedule check failed (continuing without it): {e}")
 
     print(f"Fetching starter stats for {len(upcoming)} upcoming games...")
     pitcher_cache = {}
