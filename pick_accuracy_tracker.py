@@ -123,6 +123,7 @@ def compute_rolling_pick_accuracy(db_path, window_days=14, top_n=3):
         pick_prob = r["prob_home"] if home_pick else 1 - r["prob_home"]
         games.append({
             "game_pk": int(r["game_pk"]),
+            "home_team_id": int(r["home_team_id"]), "away_team_id": int(r["away_team_id"]),
             # ERA and record are point-in-time (as of the morning of the game), the same
             # values the model saw -- not end-of-season numbers.
             "home_era": float(r["home_starter_era"]), "away_era": float(r["away_starter_era"]),

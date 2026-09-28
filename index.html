@@ -443,23 +443,55 @@ function featCard(g, i) {
     <div class="why">${g.summary || ''}</div></div>`;
 }
 
+function finishedCard(g) {
+  // Fallback for a past date that has dropped out of the near-term prediction window
+  // (a finished game moves out of "upcoming" the same day it ends) -- reuses the honest
+  // reconstructed pick from the Track record data, same source, just shown per-day here.
+  const hc = tcolor(g.home_team_id), ac = tcolor(g.away_team_id);
+  return `<div class="game" onclick="openRecordFor(${g.game_pk})">
+    <div class="game-top"><span class="badge b-neutral">Final</span>
+      <span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? 'Pick hit' : 'Pick missed'}</span></div>
+    <div class="team">${img(g.away_team_id)}<div class="info"><div class="nm">${g.away_name}</div></div>
+      <div class="pct" style="color:var(--text-3)">${g.away_score}</div></div>
+    <div class="team">${img(g.home_team_id)}<div class="info"><div class="nm">${g.home_name}</div></div>
+      <div class="pct" style="color:var(--text-3)">${g.home_score}</div></div>
+    <div class="game-foot"><span>Our pick: <b>${g.pick}</b> (${pct(g.pick_prob)})</span><span class="faint">Details &rsaquo;</span></div></div>`;
+}
+function openRecordFor(pk) {
+  showPage('record');
+  const allBtn = document.querySelector('#recSeg button[data-f="all"]');
+  if (allBtn && !allBtn.classList.contains('on')) allBtn.click();
+  setTimeout(() => document.getElementById('rd-' + pk)?.scrollIntoView({ behavior: 'smooth', block: 'center' }), 60);
+}
+
 function renderDay(date) {
   $('dateLabel').textContent = date === TODAY ? 'Today · ' + prettyDate(date) : prettyDate(date);
   $('todayTitle').textContent = date === TODAY ? "Today's picks" : 'Picks for ' + prettyDate(date, true);
   const day = ALL_GAMES.filter(g => g.date === date && !/postponed|cancel/i.test(g.status || ''));
-  $('gameCount').textContent = day.length ? `· ${day.length} games` : '';
+  const past = (REC.games || []).filter(g => g.date === date);
+  $('gameCount').textContent = day.length ? `· ${day.length} games` : (past.length ? `· ${past.length} games` : '');
 
   const open = day.filter(g => g.available && !hasStarted(g))
     .sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
+  const nextDate = new Date(new Date(selected + 'T12:00:00').getTime() + 864e5).toISOString().slice(0, 10);
   $('featured').innerHTML = open.length ? open.map(featCard).join('')
-    : `<div class="card empty" style="grid-column:1/-1">No open picks for this day right now — games already underway are hidden,
-       and some starting pitchers may not be announced yet.<br><br>
-       <button class="btn" onclick="shiftDay(1)">See ${prettyDate(new Date(new Date(selected + 'T12:00:00').getTime() + 864e5).toISOString().slice(0, 10))}'s picks &rsaquo;</button></div>`;
+    : date < TODAY
+      ? `<div class="card empty" style="grid-column:1/-1">This day is in the past — see the results below, or visit
+         <a href="#" onclick="showPage('record');return false;">Track record</a> for the full history.</div>`
+      : `<div class="card empty" style="grid-column:1/-1">No open picks for this day yet${day.length ? ' — games already underway are hidden, and some starting pitchers may not be announced' : (date > TODAY ? ' (no MLB games scheduled)' : '')}.<br><br>
+       <button class="btn" onclick="shiftDay(1)">See ${prettyDate(nextDate)}'s picks &rsaquo;</button></div>`;
 
-  const ordered = day.slice().sort((a, b) =>
-    (b.available - a.available) || (Math.abs((b.home_win_prob || .5) - .5) - Math.abs((a.home_win_prob || .5) - .5)));
-  $('gameGrid').innerHTML = ordered.length ? ordered.map(gameCard).join('')
-    : `<div class="card empty" style="grid-column:1/-1">No games on the schedule for this day.</div>`;
+  if (day.length) {
+    const ordered = day.slice().sort((a, b) =>
+      (b.available - a.available) || (Math.abs((b.home_win_prob || .5) - .5) - Math.abs((a.home_win_prob || .5) - .5)));
+    $('gameGrid').innerHTML = ordered.map(gameCard).join('');
+  } else if (past.length) {
+    $('gameGrid').innerHTML = past.map(finishedCard).join('');
+  } else {
+    $('gameGrid').innerHTML = `<div class="card empty" style="grid-column:1/-1">${
+      date < TODAY ? "No results found for this day — it may be outside the 14-day results window, or before the app was tracking picks."
+                   : "No games on the schedule for this day."}</div>`;
+  }
 }
 function shiftDay(n) {
   const d = new Date(selected + 'T12:00:00'); d.setDate(d.getDate() + n);
@@ -690,7 +722,7 @@ async function loadLive() {
 /* ---------- boot ---------- */
 showPage((location.hash || '#today').slice(1));
 loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
-loadRecord();
+loadRecord().then(() => renderDay(selected)).catch(() => {});
 </script>
 </body>
 </html>
