@@ -241,6 +241,7 @@
 <header class="topbar">
   <div class="wrap">
     <div class="brand"><div class="mark">&#9918;</div><span class="t">MLB Win Predictor</span></div>
+    <div class="seg" id="sportSwitch" style="margin-right:4px;"><button data-sport="mlb" class="on">MLB</button><button data-sport="nfl">NFL</button></div>
     <nav class="tabs" id="tabs">
       <button class="tab active" data-page="today">Today</button>
       <button class="tab" data-page="record">Track record</button>
@@ -382,8 +383,9 @@ function showPage(name) {
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.page === name));
   history.replaceState(null, '', '#' + name);
   window.scrollTo({ top: 0 });
-  if (name === 'teams' && !teamsLoaded) { teamsLoaded = true; loadTeams(); }
-  if (name === 'live') { loadLive(); if (!livePoll) livePoll = setInterval(loadLive, 20000); }
+  if (name === 'teams' && SPORT === 'mlb' && !teamsLoaded) { teamsLoaded = true; loadTeams(); }
+  if (name === 'teams' && SPORT === 'nfl' && !NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
+  if (name === 'live' && SPORT === 'mlb') { loadLive(); if (!livePoll) livePoll = setInterval(loadLive, 20000); }
   else if (livePoll) { clearInterval(livePoll); livePoll = null; }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showPage(b.dataset.page); });
@@ -722,9 +724,105 @@ async function loadLive() {
 }
 
 /* ---------- boot ---------- */
+/* ==================== NFL ==================== */
+let SPORT = 'mlb';
+let NFL_LOADED = { today: false, teams: false };
+const nflColor = abbr => (NFL_TEAM_COLORS[abbr] || '#64748b');
+const nflBadge = abbr => `<span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;
+  background:${nflColor(abbr)};color:#fff;font-weight:800;font-size:.7rem;flex-shrink:0;">${abbr}</span>`;
+let NFL_TEAM_COLORS = {};
+
+function nflGameCard(g) {
+  const row = (abbr, name, rec, fav, prob) => `<div class="team ${fav ? 'fav' : ''}">${nflBadge(abbr)}
+    <div class="info"><div class="nm">${name}</div><div class="meta">${rec || ''}</div></div>
+    ${prob === null ? '' : `<div class="pct">${pct(prob)}</div>`}</div>`;
+  if (!g.available) {
+    return `<div class="game">
+      <div class="game-top"><span class="small faint">Week ${g.week} · ${prettyDate(g.date)}</span></div>
+      ${row(g.away_team, g.away_name, g.away_record, false, null)}
+      ${row(g.home_team, g.home_name, g.home_record, false, null)}
+      <div class="waiting">${g.reason}</div></div>`;
+  }
+  const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp;
+  const conf = confidence(favP);
+  return `<div class="game">
+    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span><span class="small faint">Wk ${g.week}</span></div>
+    ${row(g.away_team, g.away_name, g.away_record, !favHome, 1 - hp)}
+    <div class="probbar"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(g.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(g.home_team)}"></span></div>
+    ${row(g.home_team, g.home_name, g.home_record, favHome, hp)}
+    <div class="game-foot"><span>${g.summary}</span></div></div>`;
+}
+function nflFeatCard(g, i) {
+  const favHome = g.home_win_prob >= 0.5, abbr = favHome ? g.home_team : g.away_team;
+  const name = favHome ? g.home_name : g.away_name, opp = favHome ? g.away_name : g.home_name;
+  const favP = favHome ? g.home_win_prob : 1 - g.home_win_prob, conf = confidence(favP);
+  return `<div class="feat" style="--team:${nflColor(abbr)}">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i+1}</span>
+      <span class="badge ${conf.cls}">${conf.label}</span></div>
+    <div class="pick-line">${nflBadge(abbr)}<div><div class="pick-name">${name}</div><div class="pick-sub">vs ${opp}</div></div>
+      <div class="big-pct">${pct(favP)}<small>chance to win</small></div></div>
+    <div class="why">${g.summary}</div></div>`;
+}
+async function loadNflGames() {
+  const data = await getJSON('/api/nfl/games');
+  NFL_TEAM_COLORS = data.team_colors || {};
+  if (!data.ready) {
+    $('featured').innerHTML = `<div class="card empty" style="grid-column:1/-1">NFL data is still loading — check back in a minute.</div>`;
+    $('gameGrid').innerHTML = '';
+    return;
+  }
+  $('todayTitle').textContent = 'This week in the NFL';
+  $('dateLabel').textContent = data.updated ? 'Updated ' + new Date(data.updated).toLocaleDateString() : '';
+  $('gameCount').textContent = data.games.length ? `· ${data.games.length} games` : '';
+  const games = data.games.slice().sort((a, b) => a.week - b.week);
+  const open = games.filter(g => g.available).sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
+  $('featured').innerHTML = open.length ? open.map(nflFeatCard).join('')
+    : `<div class="card empty" style="grid-column:1/-1">No open picks right now — check back closer to game time.</div>`;
+  $('gameGrid').innerHTML = games.length ? games.map(nflGameCard).join('')
+    : `<div class="card empty" style="grid-column:1/-1">No upcoming games found.</div>`;
+}
+async function loadNflTeams() {
+  const teams = await getJSON('/api/nfl/teams');
+  $('teamGrid').innerHTML = teams.map(t => `<div class="tile" id="tile-nfl-${t.abbr}" onclick="showNflTeam('${t.abbr}')">
+    ${nflBadge(t.abbr)}<div class="n" style="margin-top:8px">${t.name}</div><div class="r">${t.record.wins}-${t.record.losses}</div></div>`).join('');
+}
+async function showNflTeam(abbr) {
+  document.querySelectorAll('.tile').forEach(el => el.classList.toggle('sel', el.id === 'tile-nfl-' + abbr));
+  const data = await getJSON(`/api/nfl/team/${abbr}`);
+  const rows = data.games.map(g => `<div class="sched"><div class="dt">Wk ${g.week}</div>
+    <div class="op">${nflBadge(g.opponent)}<span class="faint small">${g.is_home ? 'vs' : 'at'}</span> ${g.opponent_name}</div>
+    <div class="sc"><span class="${g.result === 'W' ? 'w' : 'l'}">${g.result}</span> ${g.team_score}-${g.opp_score}</div></div>`).join('');
+  const box = $('teamDetail'); box.style.display = 'block';
+  box.innerHTML = `<div class="td-head">${nflBadge(data.team.abbr)}<div><div class="nm">${data.team.name}</div></div></div>${rows}`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+function showSportUnavailable(section) {
+  return `<div class="card empty" style="grid-column:1/-1">${section} for NFL isn't built yet — coming in a follow-up.</div>`;
+}
+async function loadForSport() {
+  if (SPORT === 'mlb') {
+    loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
+    loadRecord().then(() => renderDay(selected)).catch(() => {});
+    if (!teamsLoaded) { teamsLoaded = true; loadTeams(); }
+  } else {
+    $('todayTitle').textContent = 'Loading…';
+    loadNflGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
+    $('recordBody').innerHTML = showSportUnavailable('Track record');
+    $('howBody').innerHTML = '';
+    if (!NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
+    $('liveGrid').innerHTML = showSportUnavailable('Live scores');
+  }
+}
+document.getElementById('sportSwitch').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;
+  document.querySelectorAll('#sportSwitch button').forEach(x => x.classList.toggle('on', x === b));
+  SPORT = b.dataset.sport;
+  teamsLoaded = false; document.getElementById('teamDetail').style.display = 'none';
+  loadForSport();
+});
+/* ==================== boot ==================== */
 showPage((location.hash || '#today').slice(1));
-loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
-loadRecord().then(() => renderDay(selected)).catch(() => {});
+loadForSport();
 </script>
 </body>
 </html>

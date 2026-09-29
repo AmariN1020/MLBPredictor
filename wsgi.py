@@ -23,9 +23,16 @@ DB = os.environ.get("DB_PATH", "mlb_real.db")
 SEASON = int(os.environ.get("SEASON", "2026"))
 SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "mlb_real.db")
 
+NFL_DB = os.environ.get("NFL_DB_PATH", "nfl_real.db")
+NFL_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "nfl_real.db")
+
 if not os.path.exists(DB):
     os.makedirs(os.path.dirname(os.path.abspath(DB)), exist_ok=True)
     shutil.copy(SEED, DB)
+
+if not os.path.exists(NFL_DB):
+    os.makedirs(os.path.dirname(os.path.abspath(NFL_DB)), exist_ok=True)
+    shutil.copy(NFL_SEED, NFL_DB)
 
 
 def _is_stale():

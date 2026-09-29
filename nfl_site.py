@@ -1,0 +1,241 @@
+"""
+nfl_site.py
+
+NFL half of the site -- kept in its own module rather than folded into app.py (already a
+large MLB-specific file) so the two sports stay cleanly separated. Registers its own
+/api/nfl/* routes and keeps its own state dict (NFL_STATE), refreshed the same way as the
+MLB side: once at startup, then on a daily background loop.
+
+Scope for this pass: Today (predictions) and Teams (schedule/roster-equivalent) are fully
+live. Track record and Live scores are intentionally NOT faked here -- they return an
+honest "not available yet" rather than a half-built number, and are the natural next slice
+of work (an nfl_pick_accuracy_tracker.py mirroring the MLB one, and live score polling).
+"""
+import datetime
+import sqlite3
+import threading
+import time
+
+import pandas as pd
+from flask import jsonify, request
+
+from ingest_nfl_stats import build_dataset, fetch_games
+from train_on_nfl_data import evaluate
+import nfl_props
+
+NFL_STATE = {"ready": False}
+
+# Full team names for display -- games.csv only carries the 2-3 letter abbreviation.
+NFL_TEAM_NAMES = {
+    "ARI": "Arizona Cardinals", "ATL": "Atlanta Falcons", "BAL": "Baltimore Ravens",
+    "BUF": "Buffalo Bills", "CAR": "Carolina Panthers", "CHI": "Chicago Bears",
+    "CIN": "Cincinnati Bengals", "CLE": "Cleveland Browns", "DAL": "Dallas Cowboys",
+    "DEN": "Denver Broncos", "DET": "Detroit Lions", "GB": "Green Bay Packers",
+    "HOU": "Houston Texans", "IND": "Indianapolis Colts", "JAX": "Jacksonville Jaguars",
+    "KC": "Kansas City Chiefs", "LA": "Los Angeles Rams", "LAC": "Los Angeles Chargers",
+    "LV": "Las Vegas Raiders", "MIA": "Miami Dolphins", "MIN": "Minnesota Vikings",
+    "NE": "New England Patriots", "NO": "New Orleans Saints", "NYG": "New York Giants",
+    "NYJ": "New York Jets", "PHI": "Philadelphia Eagles", "PIT": "Pittsburgh Steelers",
+    "SEA": "Seattle Seahawks", "SF": "San Francisco 49ers", "TB": "Tampa Bay Buccaneers",
+    "TEN": "Tennessee Titans", "WAS": "Washington Commanders",
+}
+NFL_TEAM_COLORS = {
+    "ARI": "#97233F", "ATL": "#A71930", "BAL": "#241773", "BUF": "#00338D", "CAR": "#0085CA",
+    "CHI": "#0B162A", "CIN": "#FB4F14", "CLE": "#311D00", "DAL": "#003594", "DEN": "#FB4F14",
+    "DET": "#0076B6", "GB": "#203731", "HOU": "#03202F", "IND": "#002C5F", "JAX": "#101820",
+    "KC": "#E31837", "LA": "#003594", "LAC": "#0080C6", "LV": "#000000", "MIA": "#008E97",
+    "MIN": "#4F2683", "NE": "#002244", "NO": "#D3BC8D", "NYG": "#0B2265", "NYJ": "#125740",
+    "PHI": "#004C54", "PIT": "#FFB612", "SEA": "#002244", "SF": "#AA0000", "TB": "#D50A0A",
+    "TEN": "#4B92DB", "WAS": "#5A1414",
+}
+
+
+def get_current_records(real_games_df, season):
+    """{team: {"wins":, "losses":}} as of right now (all completed games this season)."""
+    season_games = real_games_df[real_games_df["season"] == season]
+    rec = {}
+    for _, g in season_games.iterrows():
+        for team, won in ((g["home_team"], g["home_won"] == 1), (g["away_team"], g["home_won"] == 0)):
+            r = rec.setdefault(team, {"wins": 0, "losses": 0})
+            r["wins" if won else "losses"] += 1
+    return rec
+
+
+def build_live_team_stats(real_games_df, season):
+    """Current point-in-time win%/pyth% for every team, as of right now -- i.e. entering
+    their NEXT (not yet played) game. Same math as ingest_nfl_stats' point-in-time builder,
+    just evaluated at "today" instead of at a specific past game's date."""
+    season_games = real_games_df[real_games_df["season"] == season]
+    out = {}
+    for team in set(season_games["home_team"]) | set(season_games["away_team"]):
+        games = season_games[(season_games["home_team"] == team) | (season_games["away_team"] == team)]
+        if games.empty:
+            continue
+        wins = pf = pa = 0
+        for _, g in games.iterrows():
+            is_home = g["home_team"] == team
+            won = (g["home_won"] == 1) if is_home else (g["home_won"] == 0)
+            wins += int(won)
+            pf += g["home_score"] if is_home else g["away_score"]
+            pa += g["away_score"] if is_home else g["home_score"]
+        n = len(games)
+        out[team] = {
+            "win_pct": wins / n, "pyth_pct": (pf ** 2) / (pf ** 2 + pa ** 2) if (pf or pa) else 0.5,
+            "wins": wins, "losses": n - wins,
+        }
+    return out
+
+
+def build_nfl_prediction(g, model, features, team_stats):
+    home, away = g["home_team"], g["away_team"]
+    h_stats, a_stats = team_stats.get(home), team_stats.get(away)
+    base = {
+        "game_id": g["game_id"], "week": int(g["week"]), "date": g["gameday"],
+        "home_team": home, "away_team": away,
+        "home_name": NFL_TEAM_NAMES.get(home, home), "away_name": NFL_TEAM_NAMES.get(away, away),
+        "home_record": f"{h_stats['wins']}-{h_stats['losses']}" if h_stats else None,
+        "away_record": f"{a_stats['wins']}-{a_stats['losses']}" if a_stats else None,
+    }
+    if not h_stats or not a_stats:
+        return {**base, "available": False,
+                "reason": "Not enough completed games yet this season for one of these teams."}
+
+    values = {"win_pct_diff": h_stats["win_pct"] - a_stats["win_pct"],
+              "pyth_diff": h_stats["pyth_pct"] - a_stats["pyth_pct"]}
+    if any(f not in values for f in features):
+        return {**base, "available": False, "reason": "This feature isn't computable live yet."}
+
+    X = pd.DataFrame([[values[f] for f in features]], columns=features)
+    prob_home = float(model.predict_proba(X)[0, 1])
+    favored = home if prob_home >= 0.5 else away
+    favored_prob = prob_home if prob_home >= 0.5 else 1 - prob_home
+    return {
+        **base, "available": True, "home_win_prob": prob_home, "favored_team": favored,
+        "summary": (f"{NFL_TEAM_NAMES.get(favored, favored)} is favored, {favored_prob:.0%} to win, "
+                    f"based on this season's point differential so far ({home}: "
+                    f"{h_stats['pyth_pct']:.0%} vs {away}: {a_stats['pyth_pct']:.0%})."),
+    }
+
+
+def init_nfl_state(db_path, season):
+    print("Training NFL model on completed games...")
+    try:
+        model, _, stats = evaluate(db_path)
+    except Exception as e:
+        print(f"NFL model training failed ({e}) -- NFL section will show 'not ready'")
+        return
+
+    conn = sqlite3.connect(db_path)
+    real_games = pd.read_sql("SELECT * FROM real_games", conn)
+    upcoming = pd.read_sql("SELECT * FROM upcoming_games", conn)
+    conn.close()
+
+    team_stats = build_live_team_stats(real_games, season)
+    records = get_current_records(real_games, season)
+
+    today = datetime.date.today().isoformat()
+    window_end = (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
+    upcoming = upcoming[(upcoming["season"] == season) & (upcoming["gameday"] >= today) &
+                        (upcoming["gameday"] <= window_end)]
+
+    predictions = {g["game_id"]: build_nfl_prediction(g, model, stats["features"], team_stats)
+                   for _, g in upcoming.iterrows()}
+
+    teams = [{"abbr": t, "name": NFL_TEAM_NAMES.get(t, t), "record": records.get(t, {"wins": 0, "losses": 0})}
+             for t in sorted(NFL_TEAM_NAMES)]
+
+    NFL_STATE["model_stats"] = stats
+    NFL_STATE["predictions"] = predictions
+    NFL_STATE["teams"] = teams
+    NFL_STATE["real_games"] = real_games
+    NFL_STATE["season"] = season
+    NFL_STATE["db_path"] = db_path
+    NFL_STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
+    NFL_STATE["ready"] = True
+    print(f"NFL ready: {len(predictions)} upcoming games, {stats['n_games']} games trained on, "
+          f"features {stats['features']}, accuracy {stats['model_accuracy']:.1%}")
+
+
+def nfl_refresh_loop(db_path, season, interval_hours=24):
+    while True:
+        time.sleep(interval_hours * 3600)
+        try:
+            print("NFL: pulling latest games...")
+            build_dataset([season], db_path)
+            init_nfl_state(db_path, season)
+        except Exception as e:
+            print(f"NFL refresh failed (keeping previous data): {e}")
+
+
+def start_nfl_background(db_path, season):
+    threading.Thread(target=init_nfl_state, args=(db_path, season), daemon=True).start()
+    threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
+
+
+def register_nfl_routes(app):
+    @app.route("/api/nfl/games")
+    def nfl_games():
+        if not NFL_STATE.get("ready"):
+            return jsonify({"ready": False, "games": []})
+        return jsonify({
+            "ready": True, "updated": NFL_STATE.get("last_refresh"),
+            "team_colors": NFL_TEAM_COLORS,
+            "games": list(NFL_STATE["predictions"].values()),
+        })
+
+    @app.route("/api/nfl/teams")
+    def nfl_teams():
+        if not NFL_STATE.get("ready"):
+            return jsonify([])
+        return jsonify(NFL_STATE["teams"])
+
+    @app.route("/api/nfl/team/<abbr>")
+    def nfl_team(abbr):
+        if not NFL_STATE.get("ready"):
+            return jsonify({"error": "not ready"}), 503
+        real_games = NFL_STATE["real_games"]
+        season = NFL_STATE["season"]
+        games = real_games[(real_games["season"] == season) &
+                            ((real_games["home_team"] == abbr) | (real_games["away_team"] == abbr))]
+        rows = []
+        for _, g in games.sort_values("gameday", ascending=False).iterrows():
+            is_home = g["home_team"] == abbr
+            team_score = g["home_score"] if is_home else g["away_score"]
+            opp_score = g["away_score"] if is_home else g["home_score"]
+            opp = g["away_team"] if is_home else g["home_team"]
+            rows.append({
+                "date": g["gameday"], "week": int(g["week"]), "is_home": bool(is_home),
+                "opponent": opp, "opponent_name": NFL_TEAM_NAMES.get(opp, opp),
+                "team_score": int(team_score), "opp_score": int(opp_score),
+                "result": "W" if team_score > opp_score else "L",
+            })
+        return jsonify({"team": {"abbr": abbr, "name": NFL_TEAM_NAMES.get(abbr, abbr)}, "games": rows})
+
+    @app.route("/api/nfl/prop", methods=["POST"])
+    def nfl_prop():
+        if not NFL_STATE.get("ready"):
+            return jsonify({"error": "not ready"}), 503
+        body = request.get_json(silent=True) or {}
+        player, stat, threshold, opponent = (body.get("player"), body.get("stat"),
+                                              body.get("threshold", 1), body.get("opponent"))
+        if not player or stat not in nfl_props.STAT_FAMILY or not opponent:
+            return jsonify({"error": "need player, stat, opponent"}), 400
+        try:
+            result = nfl_props.project_player_stat(NFL_STATE["db_path"], player, stat, int(threshold),
+                                                     NFL_STATE["season"], opponent_team=opponent)
+        except Exception as e:
+            return jsonify({"error": f"projection failed: {type(e).__name__}"}), 503
+        if result is None:
+            return jsonify({"error": "not enough games played yet for this player"}), 404
+        return jsonify(result)
+
+    @app.route("/api/nfl/pick_accuracy")
+    def nfl_pick_accuracy():
+        return jsonify({"available": False,
+                        "reason": "Track record for NFL isn't built yet -- coming in a follow-up."})
+
+    @app.route("/api/nfl/live")
+    def nfl_live():
+        return jsonify({"available": False,
+                         "reason": "Live in-game scores for NFL aren't built yet -- coming in a follow-up.",
+                         "games": []})

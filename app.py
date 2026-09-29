@@ -45,6 +45,9 @@ from ingest_mlb_stats import fetch_schedule, POSTSEASON_GAME_TYPES
 
 app = Flask(__name__)
 
+import nfl_site
+nfl_site.register_nfl_routes(app)
+
 # Simple HTTP Basic auth on every route (pages and /api/*). Defaults are the credentials
 # requested for this site; override with SITE_USER / SITE_PASSWORD env vars when deploying
 # so the password doesn't have to live in the source file.
@@ -1294,6 +1297,10 @@ def start_background_threads(db, season, daily_ingest=False):
     threading.Thread(target=pick_accuracy_loop, args=(db,), daemon=True).start()
     if daily_ingest:
         threading.Thread(target=daily_ingest_loop, args=(db, season), daemon=True).start()
+
+    nfl_db = os.environ.get("NFL_DB_PATH", "nfl_real.db")
+    nfl_season = int(os.environ.get("NFL_SEASON", datetime.date.today().year))
+    nfl_site.start_nfl_background(nfl_db, nfl_season)
 
 
 _REFRESH_LOCK = threading.Lock()

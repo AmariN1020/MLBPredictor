@@ -13,6 +13,10 @@ services:
     envVars:
       - key: DB_PATH
         value: /data/mlb_real.db
+      - key: NFL_DB_PATH
+        value: /data/nfl_real.db
+      - key: NFL_SEASON
+        value: "2026"
       - key: PYTHONUNBUFFERED
         value: "1"
       - key: PYTHON_VERSION
