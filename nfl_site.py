@@ -86,6 +86,17 @@ def build_live_team_stats(real_games_df, season):
     return out
 
 
+def add_rankings(team_stats):
+    """Adds 1-32 league rank (1 = best) for both win% and point-differential-based
+    Pythagorean%, in place -- so a game detail can show "5th in the NFL" rather than just
+    a raw percentage with nothing to compare it against."""
+    for field, rank_key in (("win_pct", "win_pct_rank"), ("pyth_pct", "pyth_rank")):
+        ordered = sorted(team_stats.items(), key=lambda kv: kv[1][field], reverse=True)
+        for i, (team, _) in enumerate(ordered):
+            team_stats[team][rank_key] = i + 1
+    return team_stats
+
+
 def build_nfl_prediction(g, model, features, team_stats):
     home, away = g["home_team"], g["away_team"]
     h_stats, a_stats = team_stats.get(home), team_stats.get(away)
@@ -131,6 +142,7 @@ def init_nfl_state(db_path, season):
     conn.close()
 
     team_stats = build_live_team_stats(real_games, season)
+    add_rankings(team_stats)
     records = get_current_records(real_games, season)
 
     today = datetime.date.today().isoformat()
@@ -147,6 +159,7 @@ def init_nfl_state(db_path, season):
     NFL_STATE["model_stats"] = stats
     NFL_STATE["predictions"] = predictions
     NFL_STATE["teams"] = teams
+    NFL_STATE["team_stats"] = team_stats
     NFL_STATE["real_games"] = real_games
     NFL_STATE["season"] = season
     NFL_STATE["db_path"] = db_path
@@ -181,6 +194,22 @@ def register_nfl_routes(app):
             "ready": True, "updated": NFL_STATE.get("last_refresh"),
             "team_colors": NFL_TEAM_COLORS,
             "games": list(NFL_STATE["predictions"].values()),
+        })
+
+    @app.route("/api/nfl/game/<game_id>")
+    def nfl_game_detail(game_id):
+        if not NFL_STATE.get("ready"):
+            return jsonify({"error": "not ready"}), 503
+        pred = NFL_STATE["predictions"].get(game_id)
+        if not pred:
+            return jsonify({"error": "unknown game"}), 404
+        team_stats = NFL_STATE.get("team_stats", {})
+        n_teams = len(team_stats) or 32
+        h = team_stats.get(pred["home_team"], {})
+        a = team_stats.get(pred["away_team"], {})
+        return jsonify({
+            **pred, "n_teams": n_teams,
+            "home_stats": h, "away_stats": a,
         })
 
     @app.route("/api/nfl/teams")

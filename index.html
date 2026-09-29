@@ -737,7 +737,7 @@ function nflGameCard(g) {
     <div class="info"><div class="nm">${name}</div><div class="meta">${rec || ''}</div></div>
     ${prob === null ? '' : `<div class="pct">${pct(prob)}</div>`}</div>`;
   if (!g.available) {
-    return `<div class="game">
+    return `<div class="game" onclick="openNflGame('${g.game_id}')">
       <div class="game-top"><span class="small faint">Week ${g.week} · ${prettyDate(g.date)}</span></div>
       ${row(g.away_team, g.away_name, g.away_record, false, null)}
       ${row(g.home_team, g.home_name, g.home_record, false, null)}
@@ -745,18 +745,50 @@ function nflGameCard(g) {
   }
   const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp;
   const conf = confidence(favP);
-  return `<div class="game">
+  return `<div class="game" onclick="openNflGame('${g.game_id}')">
     <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span><span class="small faint">Wk ${g.week}</span></div>
     ${row(g.away_team, g.away_name, g.away_record, !favHome, 1 - hp)}
     <div class="probbar"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(g.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(g.home_team)}"></span></div>
     ${row(g.home_team, g.home_name, g.home_record, favHome, hp)}
-    <div class="game-foot"><span>${g.summary}</span></div></div>`;
+    <div class="game-foot"><span>${g.summary}</span><span class="faint">Details &rsaquo;</span></div></div>`;
+}
+function ordinal(n) { const s = ['th','st','nd','rd'], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); }
+async function openNflGame(gameId) {
+  $('modal').innerHTML = '<button class="x" onclick="closeModal()">&times;</button><div class="skeleton" style="min-height:220px;border:0"></div>';
+  $('modalBg').classList.add('open');
+  const d = await getJSON('/api/nfl/game/' + gameId);
+  const close = '<button class="x" onclick="closeModal()" aria-label="Close">&times;</button>';
+  const n = d.n_teams || 32;
+  const head = (abbr, name, rec, pctHtml) => `<div class="m-team">${nflBadge(abbr)}<div class="nm">${name}</div>${pctHtml}<div class="rc">${rec || ''}</div></div>`;
+  if (!d.available) {
+    $('modal').innerHTML = close + `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}</div>
+      <div class="m-teams">${head(d.away_team, d.away_name, d.away_record, '')}<div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, '')}</div>
+      <div class="m-why">${d.reason}</div>`;
+    return;
+  }
+  const hp = d.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = confidence(favP);
+  const hs = d.home_stats || {}, as = d.away_stats || {};
+  const row = (label, aVal, hVal) => `<tr><td>${label}</td><td>${aVal}</td><td>${hVal}</td></tr>`;
+  $('modal').innerHTML = close +
+    `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}</div>
+     <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
+    `<div class="m-teams">${head(d.away_team, d.away_name, d.away_record, `<div class="pc">${pct(1-hp)}</div>`)}
+      <div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, `<div class="pc">${pct(hp)}</div>`)}</div>
+     <div class="probbar" style="height:10px"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(d.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(d.home_team)}"></span></div>
+     <div class="m-why"><b>${d.favored_team}</b> is favored. ${d.summary}</div>
+     <table class="cmp"><tr><td></td><td>${d.away_name}</td><td>${d.home_name}</td></tr>
+       ${row('Record', d.away_record || '–', d.home_record || '–')}
+       ${row('Win % rank (of ' + n + ')', as.win_pct_rank ? ordinal(as.win_pct_rank) : '–', hs.win_pct_rank ? ordinal(hs.win_pct_rank) : '–')}
+       ${row('Point differential rank', as.pyth_rank ? ordinal(as.pyth_rank) : '–', hs.pyth_rank ? ordinal(hs.pyth_rank) : '–')}
+       ${row('Win % this season', as.win_pct !== undefined ? pct(as.win_pct) : '–', hs.win_pct !== undefined ? pct(hs.win_pct) : '–')}
+       ${row('Point-differential win rate', as.pyth_pct !== undefined ? pct(as.pyth_pct) : '–', hs.pyth_pct !== undefined ? pct(hs.pyth_pct) : '–')}
+     </table>`;
 }
 function nflFeatCard(g, i) {
   const favHome = g.home_win_prob >= 0.5, abbr = favHome ? g.home_team : g.away_team;
   const name = favHome ? g.home_name : g.away_name, opp = favHome ? g.away_name : g.home_name;
   const favP = favHome ? g.home_win_prob : 1 - g.home_win_prob, conf = confidence(favP);
-  return `<div class="feat" style="--team:${nflColor(abbr)}">
+  return `<div class="feat" style="--team:${nflColor(abbr)}" onclick="openNflGame('${g.game_id}')">
     <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i+1}</span>
       <span class="badge ${conf.cls}">${conf.label}</span></div>
     <div class="pick-line">${nflBadge(abbr)}<div><div class="pick-name">${name}</div><div class="pick-sub">vs ${opp}</div></div>
