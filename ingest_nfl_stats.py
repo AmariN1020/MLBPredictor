@@ -64,6 +64,14 @@ def fetch_team_week_stats(season):
     return _get_csv(f"stats_team/stats_team_week_{season}.csv")
 
 
+def fetch_injuries(season):
+    """Official weekly injury report (practice + game status), one CSV per season under the
+    'injuries' release tag -- verified live (season-specific filename, e.g. injuries_2026.csv,
+    not a single combined file). Teams file these Wed-Fri, so unlike the season-long stat
+    tables above this is fetched fresh on every refresh rather than merged into the db."""
+    return _get_csv(f"injuries/injuries_{season}.csv")
+
+
 def fetch_player_week_stats(season):
     """One row per player per week -- passing/rushing/receiving box score, plus which
     opponent they faced that week (opponent_team). Used for player props (QB passing

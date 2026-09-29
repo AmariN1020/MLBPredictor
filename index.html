@@ -138,6 +138,12 @@
   .chip { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: .84rem;
     font-weight: 600; color: var(--text-2); }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .inj-row { display: flex; align-items: center; gap: 12px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .inj-row:last-child { border-bottom: 0; }
+  .inj-pos { width: 32px; flex-shrink: 0; font-weight: 800; font-size: .78rem; color: var(--text-2); }
+  .inj-name { font-weight: 700; }
+  .inj-detail { color: var(--text-2); font-size: .84rem; }
   .pick-list { margin-top: 16px; }
   .pick-note { color: var(--text-2); font-size: .86rem; margin-bottom: 8px; }
   .pick-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--border); }
@@ -247,6 +253,7 @@
       <button class="tab" data-page="record">Track record</button>
       <button class="tab" data-page="teams">Teams</button>
       <button class="tab" data-page="live">Live scores</button>
+      <button class="tab nfl-only" data-page="injuries" style="display:none">Injuries</button>
     </nav>
     <button class="icon-btn" id="themeBtn" title="Switch light / dark" aria-label="Switch light or dark mode">&#9680;</button>
   </div>
@@ -331,6 +338,20 @@
       <p class="lede">Today's games, updating every 20 seconds. <span id="liveUpdated" class="faint"></span></p></div></div>
     <div class="game-grid" id="liveGrid"><div class="skeleton"></div></div>
   </section>
+
+  <!-- ================= NFL INJURIES ================= -->
+  <section class="page" id="page-injuries">
+    <div class="page-head"><div><h1>Injuries</h1>
+      <p class="lede">This week's official injury report for skill positions. <span id="injuryWeek" class="faint"></span></p></div></div>
+    <div class="chips" id="injuryPosFilter">
+      <button class="chip on" data-pos="ALL">All</button>
+      <button class="chip" data-pos="QB">QB</button>
+      <button class="chip" data-pos="RB">RB</button>
+      <button class="chip" data-pos="WR">WR</button>
+      <button class="chip" data-pos="TE">TE</button>
+    </div>
+    <div id="injuryBody" style="margin-top:14px"><div class="skeleton"></div></div>
+  </section>
 </main>
 
 <footer>
@@ -387,6 +408,7 @@ function showPage(name) {
   if (name === 'teams' && SPORT === 'nfl' && !NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
   if (name === 'live' && SPORT === 'mlb') { loadLive(); if (!livePoll) livePoll = setInterval(loadLive, 20000); }
   else if (livePoll) { clearInterval(livePoll); livePoll = null; }
+  if (name === 'injuries' && SPORT === 'nfl' && !NFL_LOADED.injuries) { NFL_LOADED.injuries = true; loadNflInjuries(); }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showPage(b.dataset.page); });
 
@@ -726,7 +748,8 @@ async function loadLive() {
 /* ---------- boot ---------- */
 /* ==================== NFL ==================== */
 let SPORT = 'mlb';
-let NFL_LOADED = { today: false, teams: false };
+let NFL_LOADED = { today: false, teams: false, injuries: false };
+let NFL_INJURIES = [];
 const nflColor = abbr => (NFL_TEAM_COLORS[abbr] || '#64748b');
 const nflBadge = abbr => `<span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;
   background:${nflColor(abbr)};color:#fff;font-weight:800;font-size:.7rem;flex-shrink:0;">${abbr}</span>`;
@@ -769,6 +792,11 @@ async function openNflGame(gameId) {
   const hp = d.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = confidence(favP);
   const hs = d.home_stats || {}, as = d.away_stats || {};
   const row = (label, aVal, hVal) => `<tr><td>${label}</td><td>${aVal}</td><td>${hVal}</td></tr>`;
+  const hfb = d.home_field_baseline;
+  const hfbLine = hfb !== undefined && hfb !== null
+    ? `<div class="m-why">If ${d.away_name} and ${d.home_name} were exactly even on point differential and record,
+        home field alone would make <b>${d.home_name}</b> about <b>${pct(hfb)}</b> to win.
+        The rest of ${d.favored_team}'s ${pct(favP)} comes from the teams' actual performance so far.</div>` : '';
   $('modal').innerHTML = close +
     `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}</div>
      <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
@@ -776,10 +804,13 @@ async function openNflGame(gameId) {
       <div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, `<div class="pc">${pct(hp)}</div>`)}</div>
      <div class="probbar" style="height:10px"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(d.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(d.home_team)}"></span></div>
      <div class="m-why"><b>${d.favored_team}</b> is favored. ${d.summary}</div>
+     ${hfbLine}
      <table class="cmp"><tr><td></td><td>${d.away_name}</td><td>${d.home_name}</td></tr>
        ${row('Record', d.away_record || '–', d.home_record || '–')}
        ${row('Win % rank (of ' + n + ')', as.win_pct_rank ? ordinal(as.win_pct_rank) : '–', hs.win_pct_rank ? ordinal(hs.win_pct_rank) : '–')}
        ${row('Point differential rank', as.pyth_rank ? ordinal(as.pyth_rank) : '–', hs.pyth_rank ? ordinal(hs.pyth_rank) : '–')}
+       ${row('Offense rank (points/game)', as.off_rank ? ordinal(as.off_rank) : '–', hs.off_rank ? ordinal(hs.off_rank) : '–')}
+       ${row('Defense rank (points allowed/game)', as.def_rank ? ordinal(as.def_rank) : '–', hs.def_rank ? ordinal(hs.def_rank) : '–')}
        ${row('Win % this season', as.win_pct !== undefined ? pct(as.win_pct) : '–', hs.win_pct !== undefined ? pct(hs.win_pct) : '–')}
        ${row('Point-differential win rate', as.pyth_pct !== undefined ? pct(as.pyth_pct) : '–', hs.pyth_pct !== undefined ? pct(hs.pyth_pct) : '–')}
      </table>`;
@@ -831,6 +862,45 @@ async function showNflTeam(abbr) {
 function showSportUnavailable(section) {
   return `<div class="card empty" style="grid-column:1/-1">${section} for NFL isn't built yet — coming in a follow-up.</div>`;
 }
+function injuryBadgeClass(status) {
+  if (status === 'Out') return 'b-miss';
+  if (status === 'Doubtful' || status === 'Questionable') return 'c-lean';
+  return 'c-toss';
+}
+function renderNflInjuries(pos) {
+  const rows = pos === 'ALL' ? NFL_INJURIES : NFL_INJURIES.filter(p => p.position === pos);
+  if (!rows.length) {
+    $('injuryBody').innerHTML = `<div class="card empty">No ${pos === 'ALL' ? '' : pos + ' '}injuries reported this week.</div>`;
+    return;
+  }
+  $('injuryBody').innerHTML = '<div class="card">' + rows.map(p => `
+    <div class="inj-row">
+      ${nflBadge(p.team)}
+      <div class="inj-pos">${p.position}</div>
+      <div style="flex:1">
+        <div class="inj-name">${p.player}</div>
+        <div class="inj-detail">${p.team_name}${p.injury ? ' · ' + p.injury : ''}${p.practice_status ? ' · ' + p.practice_status : ''}</div>
+      </div>
+      <span class="badge ${injuryBadgeClass(p.status)}">${p.status || 'Listed'}</span>
+    </div>`).join('') + '</div>';
+}
+async function loadNflInjuries() {
+  const data = await getJSON('/api/nfl/injuries');
+  if (!data.available) {
+    $('injuryWeek').textContent = '';
+    $('injuryBody').innerHTML = `<div class="card empty">${data.reason || 'No injury report available.'}</div>`;
+    return;
+  }
+  NFL_INJURIES = data.players || [];
+  $('injuryWeek').textContent = 'Week ' + data.week;
+  const activePos = document.querySelector('#injuryPosFilter .chip.on')?.dataset.pos || 'ALL';
+  renderNflInjuries(activePos);
+}
+document.getElementById('injuryPosFilter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#injuryPosFilter .chip').forEach(x => x.classList.toggle('on', x === b));
+  renderNflInjuries(b.dataset.pos);
+});
 async function loadForSport() {
   if (SPORT === 'mlb') {
     loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
@@ -844,12 +914,14 @@ async function loadForSport() {
     if (!NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
     $('liveGrid').innerHTML = showSportUnavailable('Live scores');
   }
+  document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
 }
 document.getElementById('sportSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;
   document.querySelectorAll('#sportSwitch button').forEach(x => x.classList.toggle('on', x === b));
   SPORT = b.dataset.sport;
   teamsLoaded = false; document.getElementById('teamDetail').style.display = 'none';
+  if (SPORT === 'mlb' && location.hash === '#injuries') showPage('today');
   loadForSport();
 });
 /* ==================== boot ==================== */

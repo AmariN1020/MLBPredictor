@@ -19,11 +19,14 @@ import time
 import pandas as pd
 from flask import jsonify, request
 
-from ingest_nfl_stats import build_dataset, fetch_games
+from ingest_nfl_stats import build_dataset, fetch_games, fetch_injuries
 from train_on_nfl_data import evaluate
 import nfl_props
 
 NFL_STATE = {"ready": False}
+
+INJURY_POSITIONS = ["QB", "RB", "WR", "TE"]
+INJURY_STATUS_ORDER = {"Out": 0, "Doubtful": 1, "Questionable": 2, "": 3}
 
 # Full team names for display -- games.csv only carries the 2-3 letter abbreviation.
 NFL_TEAM_NAMES = {
@@ -82,19 +85,53 @@ def build_live_team_stats(real_games_df, season):
         out[team] = {
             "win_pct": wins / n, "pyth_pct": (pf ** 2) / (pf ** 2 + pa ** 2) if (pf or pa) else 0.5,
             "wins": wins, "losses": n - wins,
+            "off_ppg": pf / n, "def_ppg": pa / n,
         }
     return out
 
 
 def add_rankings(team_stats):
-    """Adds 1-32 league rank (1 = best) for both win% and point-differential-based
-    Pythagorean%, in place -- so a game detail can show "5th in the NFL" rather than just
-    a raw percentage with nothing to compare it against."""
-    for field, rank_key in (("win_pct", "win_pct_rank"), ("pyth_pct", "pyth_rank")):
-        ordered = sorted(team_stats.items(), key=lambda kv: kv[1][field], reverse=True)
+    """Adds 1-32 league rank (1 = best) for win%, point-differential-based Pythagorean%,
+    and offense/defense scoring rate, in place -- so a game detail can show "5th in the NFL"
+    rather than just a raw number with nothing to compare it against. Offense ranks highest
+    points-per-game first; defense ranks FEWEST points allowed first (lower is better)."""
+    fields = [("win_pct", "win_pct_rank", True), ("pyth_pct", "pyth_rank", True),
+              ("off_ppg", "off_rank", True), ("def_ppg", "def_rank", False)]
+    for field, rank_key, best_is_high in fields:
+        ordered = sorted(team_stats.items(), key=lambda kv: kv[1][field], reverse=best_is_high)
         for i, (team, _) in enumerate(ordered):
             team_stats[team][rank_key] = i + 1
     return team_stats
+
+
+def build_injury_report(season):
+    """Latest official injury report (QB/RB/WR/TE only), sorted worst-status-first. Returns
+    None if the data can't be fetched (e.g. season hasn't started filing reports yet) so the
+    caller can show an honest "not available" rather than an empty table."""
+    try:
+        df = fetch_injuries(season)
+    except Exception as e:
+        print(f"NFL injuries fetch failed: {e}")
+        return None
+    df = df[df["position"].isin(INJURY_POSITIONS)]
+    if df.empty:
+        return None
+    latest_week = int(df["week"].max())
+    df = df[df["week"] == latest_week].copy()
+    df["report_status"] = df["report_status"].fillna("")
+    df["_sort"] = df["report_status"].map(INJURY_STATUS_ORDER).fillna(3)
+    df = df.sort_values(["_sort", "team", "position"])
+    players = []
+    for _, r in df.iterrows():
+        injury = r.get("report_primary_injury") or r.get("practice_primary_injury") or None
+        players.append({
+            "team": r["team"], "team_name": NFL_TEAM_NAMES.get(r["team"], r["team"]),
+            "player": r["full_name"], "position": r["position"],
+            "status": r["report_status"] or None,
+            "injury": injury if isinstance(injury, str) else None,
+            "practice_status": r.get("practice_status") or None,
+        })
+    return {"week": latest_week, "players": players}
 
 
 def build_nfl_prediction(g, model, features, team_stats):
@@ -145,6 +182,14 @@ def init_nfl_state(db_path, season):
     add_rankings(team_stats)
     records = get_current_records(real_games, season)
 
+    # What the model would give the home team if every feature were exactly tied (0) --
+    # isolates the pure home-field-advantage component the logistic regression learned,
+    # separate from any real point-differential/win-pct edge either team actually has.
+    zero_row = pd.DataFrame([[0.0] * len(stats["features"])], columns=stats["features"])
+    home_field_baseline = float(model.predict_proba(zero_row)[0, 1])
+
+    injuries = build_injury_report(season)
+
     today = datetime.date.today().isoformat()
     window_end = (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
     upcoming = upcoming[(upcoming["season"] == season) & (upcoming["gameday"] >= today) &
@@ -163,6 +208,8 @@ def init_nfl_state(db_path, season):
     NFL_STATE["real_games"] = real_games
     NFL_STATE["season"] = season
     NFL_STATE["db_path"] = db_path
+    NFL_STATE["home_field_baseline"] = home_field_baseline
+    NFL_STATE["injuries"] = injuries
     NFL_STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
     NFL_STATE["ready"] = True
     print(f"NFL ready: {len(predictions)} upcoming games, {stats['n_games']} games trained on, "
@@ -301,6 +348,7 @@ def register_nfl_routes(app):
         return jsonify({
             **pred, "n_teams": n_teams,
             "home_stats": h, "away_stats": a,
+            "home_field_baseline": NFL_STATE.get("home_field_baseline"),
         })
 
     @app.route("/api/nfl/teams")
@@ -348,6 +396,16 @@ def register_nfl_routes(app):
         if result is None:
             return jsonify({"error": "not enough games played yet for this player"}), 404
         return jsonify(result)
+
+    @app.route("/api/nfl/injuries")
+    def nfl_injuries():
+        if not NFL_STATE.get("ready"):
+            return jsonify({"available": False, "reason": "NFL data is still loading.", "players": []})
+        inj = NFL_STATE.get("injuries")
+        if not inj:
+            return jsonify({"available": False,
+                            "reason": "No injury report available yet for this season.", "players": []})
+        return jsonify({"available": True, "week": inj["week"], "players": inj["players"]})
 
     @app.route("/api/nfl/pick_accuracy")
     def nfl_pick_accuracy():
