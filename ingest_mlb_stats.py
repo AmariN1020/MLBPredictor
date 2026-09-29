@@ -243,10 +243,15 @@ def fetch_team_offense_live(team_id, season):
     same way fetch_standings/fetch_pitcher_stats are (an in-progress season's cumulative
     stat literally means "as of now"). Historical training uses
     compute_point_in_time_team_offense instead."""
-    out = {"ops": None, "ops_vs_l": None, "ops_vs_r": None}
+    out = {"ops": None, "ops_vs_l": None, "ops_vs_r": None, "k_rate": None}
     try:
         data = _get(f"/teams/{team_id}/stats", stats="season", group="hitting", season=season)
-        out["ops"] = float(data["stats"][0]["splits"][0]["stat"]["ops"])
+        stat = data["stats"][0]["splits"][0]["stat"]
+        out["ops"] = float(stat["ops"])
+        # Team's own tendency to strike out (as a BATTING team) -- used as the opponent
+        # side of the pitcher-strikeouts prop's matchup blend (see app.py STAT_CONFIG).
+        pa = stat.get("plateAppearances")
+        out["k_rate"] = (stat["strikeOuts"] / pa) if pa else None
     except (KeyError, IndexError, ValueError):
         pass
     for hand, key in (("vl", "ops_vs_l"), ("vr", "ops_vs_r")):
@@ -323,12 +328,19 @@ def parse_innings(ip_str):
     return whole + frac_outs / 3.0
 
 
-def fetch_pitcher_game_log(pitcher_id, season):
+def fetch_pitcher_game_log(pitcher_id, season, game_types="R"):
     """Every start's raw line (IP, ER, HR, BB, HBP, K) for a season, used to compute a
     pitcher's TRUE point-in-time ERA/FIP as of any date -- see compute_point_in_time_pitcher.
     Without this, every start in a season would use that pitcher's season-FINAL ERA, which
-    is look-ahead bias (an April start "knowing" September's results)."""
-    data = _get(f"/people/{pitcher_id}/stats", stats="gameLog", group="pitching", season=season)
+    is look-ahead bias (an April start "knowing" September's results).
+
+    game_types defaults to "R" (regular season only, what real_games/training has always
+    used) -- the API's gameLog endpoint returns regular-season-only starts unless told
+    otherwise. Pass game_types="R,F,D,L,W" for a postseason-inclusive log, so a pitcher's
+    point-in-time ERA can update start-to-start across a playoff series instead of staying
+    frozen at his last regular-season outing."""
+    data = _get(f"/people/{pitcher_id}/stats", stats="gameLog", group="pitching", season=season,
+                gameType=game_types)
     try:
         splits = data["stats"][0]["splits"]
     except (KeyError, IndexError):

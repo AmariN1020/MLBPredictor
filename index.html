@@ -292,6 +292,7 @@
           <button class="chip" data-q="3 best chance for a home run today">Home run</button>
           <button class="chip" data-q="3 best chance for 2+ RBI today">2+ RBI</button>
           <button class="chip" data-q="3 best chance for 3+ total bases today">3+ total bases</button>
+          <button class="chip" data-q="3 best pitcher 5+ strikeouts today">Pitcher 5+ Ks</button>
           <button class="chip" data-q="3 best picks for tomorrow">Top 3 teams tomorrow</button>
         </div>
         <div class="pick-list" id="pickAnswer"></div>
@@ -407,6 +408,7 @@ function gameCard(g) {
   const lineup = /live/i.test(g.abstract_state || '') ? '<span class="badge b-miss">In progress</span>'
     : /final/i.test(g.abstract_state || '') ? '<span class="badge b-neutral">Final</span>'
     : g.lineup_confirmed ? '<span class="badge b-neutral">Lineups in</span>' : '';
+  const postseasonTag = g.is_postseason ? '<span class="badge c-solid">Postseason</span>' : '';
   const teamRow = (side, fav, prob) => {
     const p = side === 'home' ? g.home_pitcher : g.away_pitcher;
     const meta = [g[side + '_record'], p ? `${shortName(p.name)} · ${num(p.era, 2)} ERA` : 'Starter TBD'].filter(Boolean).join('  ·  ');
@@ -416,14 +418,14 @@ function gameCard(g) {
   };
   if (!g.available) {
     return `<div class="game" onclick="openGame(${g.game_pk})">
-      <div class="game-top"><span class="small faint">${prettyDate(g.date)}</span>${lineup}</div>
+      <div class="game-top"><span class="small faint">${prettyDate(g.date)}</span>${postseasonTag}${lineup}</div>
       ${teamRow('away', false, null)}${teamRow('home', false, null)}
       <div class="waiting">${g.reason}</div></div>`;
   }
   const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp;
   const conf = confidence(favP);
   return `<div class="game" onclick="openGame(${g.game_pk})">
-    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span>${lineup}</div>
+    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span>${postseasonTag}${lineup}</div>
     ${teamRow('away', !favHome, 1 - hp)}
     <div class="probbar"><span style="width:${((1 - hp) * 100).toFixed(1)}%;background:${ac}"></span><span style="width:${(hp * 100).toFixed(1)}%;background:${hc}"></span></div>
     ${teamRow('home', favHome, hp)}
@@ -436,7 +438,7 @@ function featCard(g, i) {
   const opp = favHome ? g.away_name : g.home_name;
   return `<div class="feat" style="--team:${tcolor(id)}" onclick="openGame(${g.game_pk})">
     <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i + 1}</span>
-      <span class="badge ${conf.cls}">${conf.label}</span></div>
+      <span><span class="badge ${conf.cls}">${conf.label}</span>${g.is_postseason ? ' <span class="badge c-solid">Postseason</span>' : ''}</span></div>
     <div class="pick-line">${img(id)}
       <div><div class="pick-name">${g.favored_team}</div><div class="pick-sub">${favHome ? 'vs' : 'at'} ${opp}</div></div>
       <div class="big-pct">${pct(favP)}<small>chance to win</small></div></div>

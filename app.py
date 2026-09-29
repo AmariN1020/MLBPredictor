@@ -161,6 +161,55 @@ def get_full_record(team_id):
     return {"overall": f"{rec['wins']}-{rec['losses']}", "home": home, "away": away}
 
 
+# Team hitting (OPS) tested as the single best signal for postseason games specifically --
+# a plain "whichever team has the better season OPS" rule went 58.5% (100/171) across every
+# completed 2022-2025 postseason game, honestly cross-validated. The regular-season model
+# (pyth_diff + era_diff, trained on regular-season games) applied to the same 171 games
+# scored only 50.9% -- barely better than a coin flip -- because a fitted model's learned
+# weights/calibration don't transfer to October's different score patterns and small
+# samples, while a plain sign check has no calibration to get wrong. Every other factor and
+# every weighted combination tried (including a properly cross-validated weight search)
+# scored lower than this plain rule. See REAL_DATA_GUIDE.md for the full investigation.
+POSTSEASON_OPS_ACCURACY = 0.585
+
+
+def build_postseason_prediction(g, base, home_ops, away_ops, home_pitcher, away_pitcher,
+                                 home_era, away_era, home_fip, away_fip, home_fatigue, away_fatigue,
+                                 home_win_pct, away_win_pct, home_pyth_pct, away_pyth_pct,
+                                 home_hand, away_hand):
+    if home_ops is None or away_ops is None:
+        return {**base, "available": False,
+                "reason": "Team hitting stats aren't available yet for this postseason matchup."}
+
+    if home_ops == away_ops:
+        prob_home, favored_team = 0.5, base["home_name"]
+    elif home_ops > away_ops:
+        prob_home, favored_team = POSTSEASON_OPS_ACCURACY, base["home_name"]
+    else:
+        prob_home, favored_team = 1 - POSTSEASON_OPS_ACCURACY, base["away_name"]
+
+    return {
+        **base, "available": True,
+        "home_win_prob": prob_home,
+        "favored_team": favored_team,
+        "is_postseason": True,
+        "summary": (f"{favored_team} has the better team hitting (OPS) this season "
+                    f"({home_ops:.3f} vs {away_ops:.3f}). Postseason picks use this simpler, "
+                    f"separately-tested method instead of the regular-season model -- it's what "
+                    f"actually tested most accurately across every 2022-2025 playoff game."),
+        "stats": {
+            "home_win_pct": home_win_pct, "away_win_pct": away_win_pct,
+            "home_pyth_pct": home_pyth_pct, "away_pyth_pct": away_pyth_pct,
+            "home_era": home_era, "away_era": away_era,
+            "home_fip": home_fip, "away_fip": away_fip,
+            "home_ops": home_ops, "away_ops": away_ops,
+            "home_hand": home_hand, "away_hand": away_hand,
+            "home_bullpen_fatigue": home_fatigue, "away_bullpen_fatigue": away_fatigue,
+        },
+        "home_pitcher": home_pitcher, "away_pitcher": away_pitcher,
+    }
+
+
 def build_prediction(g):
     """g: a row (dict-like) from the upcoming_games table."""
     standings = STATE["standings"]
@@ -203,6 +252,12 @@ def build_prediction(g):
         "home_record": get_record(g["home_team_id"]), "away_record": get_record(g["away_team_id"]),
         "home_split": get_full_record(g["home_team_id"]), "away_split": get_full_record(g["away_team_id"]),
     }
+
+    if g.get("is_postseason"):
+        return build_postseason_prediction(
+            g, base, home_ops, away_ops, home_pitcher, away_pitcher, home_era, away_era,
+            home_fip, away_fip, home_fatigue, away_fatigue, home_win_pct, away_win_pct,
+            home_pyth_pct, away_pyth_pct, home_hand, away_hand)
 
     # Build every feature the model might want, then check only whichever ones the
     # ablation in evaluate() actually picked (STATE["stats"]["features"]) -- so this
@@ -424,6 +479,12 @@ def api_player(player_id):
 # Checked in this order -- first match wins, so more specific phrases (e.g. "total
 # bases") are listed ahead of anything that could be a substring of a different stat.
 STAT_PATTERNS = [
+    # Checked BEFORE the generic batter-strikeouts pattern below -- "pitcher" (or "his"/
+    # "throws") near a strikeout word means "how many Ks will HE record," not "will a
+    # batter strike out." Default threshold 5, matching how this prop is usually phrased
+    # ("5+ strikeouts").
+    ("pitcher_strikeouts", r"pitcher.{0,20}(?:strike\s*outs?|k'?s\b|whiffs?)|"
+                           r"(?:strike\s*outs?|k'?s\b|whiffs?).{0,20}pitcher", 5),
     ("home_runs", r"home\s*runs?|\bhrs?\b", 1),
     ("total_bases", r"total\s*bases|\bbases\b", 2),
     ("rbi", r"\brbis?\b|runs?\s*batted\s*in", 1),
@@ -600,7 +661,84 @@ STAT_CONFIG = {
                      "league_rate": "bb_rate", "label": "walks"},
     "rbi":         {"family": "poisson", "log_field": "rbi", "label": "RBI"},
     "total_bases": {"family": "poisson", "log_field": "total_bases", "label": "total bases"},
+    # Pitcher's OWN strikeouts in his start -- unlike every stat above (which needs the
+    # confirmed BATTING lineup), this only needs the probable STARTER, announced far
+    # earlier. See build_pitcher_strikeout_response.
+    "pitcher_strikeouts": {"family": "pitcher_binomial", "label": "strikeouts"},
 }
+
+
+def build_pitcher_strikeout_response(count, target_date, threshold, season):
+    """Pitcher's own strikeouts in his upcoming start. Deliberately available as soon as
+    the probable STARTER is announced (usually the day before) -- unlike every batter prop,
+    this never needs the full confirmed lineup, since it's projecting the pitcher against
+    the opposing team's overall tendency to strike out, not any one specific batter. Also
+    works for postseason games -- fetch_lineups_for_date has no gameType filter."""
+    games = fetch_lineups_for_date(target_date)
+    # Only "not yet started" games with a probable starter named -- excludes Live/Final
+    # (a pregame projection is meaningless once it's already happening) but does NOT
+    # require has_lineup, unlike every other prop above.
+    open_games = [g for g in games if g["abstract_state"] == "Preview"]
+    if not open_games:
+        return {"picks": [], "message": f"No upcoming games found for {target_date}."}
+
+    league_k_rate = STATE["league_rates"]["k_rate"]
+    pitcher_cache, hand_cache = {}, {}
+
+    def get_pitcher(pid):
+        if pid not in pitcher_cache:
+            pitcher_cache[pid] = fetch_pitcher_stats(pid, season)
+            fetch_pitcher_hand(pid, hand_cache)
+        return pitcher_cache[pid]
+
+    candidates, no_starter, no_data = 0, 0, 0
+    ranked_candidates = []
+    for g in open_games:
+        for side, name, pid, opp_team_id, opp_name in (
+            ("home", g["home_probable_pitcher_name"], g["home_probable_pitcher_id"],
+             g["away_team_id"], g["away_name"]),
+            ("away", g["away_probable_pitcher_name"], g["away_probable_pitcher_id"],
+             g["home_team_id"], g["home_name"]),
+        ):
+            if not pid:
+                no_starter += 1
+                continue
+            stats = get_pitcher(pid)
+            if not stats or stats.get("k_rate_against") is None or not stats.get("batters_faced") \
+                    or not stats.get("games_played") or stats["games_played"] < 3:
+                no_data += 1
+                continue
+            opp_off = STATE["team_offense"].get(opp_team_id, {})
+            opp_k_rate = opp_off.get("k_rate")
+            if opp_k_rate is None or league_k_rate is None:
+                no_data += 1
+                continue
+            expected_bf = stats["batters_faced"] / stats["games_played"]
+            blended_rate = blend_matchup_probability(stats["k_rate_against"], opp_k_rate, league_k_rate)
+            prob = prob_n_plus_hits(blended_rate, round(expected_bf), threshold)
+            if prob is None:
+                continue
+            ranked_candidates.append({
+                "player": stats["name"], "team": g[f"{side}_name"],
+                "detail": (f"vs {opp_name} (team strikes out in .{round(opp_k_rate*1000):03d} of plate "
+                           f"appearances) &middot; his own rate .{round(stats['k_rate_against']*1000):03d} "
+                           f"&middot; projected ~{expected_bf:.0f} batters faced"),
+                "probability": prob,
+            })
+
+    if not ranked_candidates:
+        if no_starter and not no_data:
+            return {"picks": [], "message": f"Probable starters aren't announced yet for {target_date} "
+                                             f"({no_starter} team-side(s) still TBD). Check back closer to game time."}
+        return {"picks": [], "message": f"Starters are announced for {target_date} but none had "
+                                         f"enough recent starts to project strikeouts yet."}
+
+    ranked = sorted(ranked_candidates, key=lambda c: c["probability"], reverse=True)[:count]
+    message = (f"Best chances for {threshold}+ strikeouts on {target_date}, based on each starter's own "
+               f"strikeout rate blended with a smaller adjustment for how often the opposing team strikes "
+               f"out overall. Available as soon as a starter is announced -- doesn't need the full lineup. "
+               f"Ballpark isn't factored in.")
+    return {"picks": ranked, "message": message}
 
 
 def build_prop_response(count, target_date, threshold, stat_type, season):
@@ -739,7 +877,10 @@ def api_ask():
         return jsonify({"error": "empty query"}), 400
     parsed = parse_pick_query(query, datetime.date.today())
     try:
-        if parsed["mode"] == "prop":
+        if parsed["mode"] == "prop" and parsed["stat_type"] == "pitcher_strikeouts":
+            result = build_pitcher_strikeout_response(parsed["count"], parsed["date"],
+                                                        parsed["threshold"], STATE["season"])
+        elif parsed["mode"] == "prop":
             result = build_prop_response(parsed["count"], parsed["date"], parsed["threshold"],
                                           parsed["stat_type"], STATE["season"])
         else:
@@ -1067,6 +1208,7 @@ def init_state(db, season):
     n_before = len(upcoming)
     upcoming = upcoming[(upcoming["official_date"] >= window_start) &
                          (upcoming["official_date"] <= window_end)].reset_index(drop=True)
+    upcoming["is_postseason"] = False
     print(f"Filtered upcoming_games {n_before} -> {len(upcoming)} rows "
           f"(kept {window_start}..{window_end}, dropped stale/far-future rows)")
 
@@ -1080,7 +1222,8 @@ def init_state(db, season):
         known_ids = {t["team_id"] for t in teams}
         name_by_id = {t["team_id"]: t["name"] for t in teams}
         postseason_rows = [
-            {**g, "home_name": name_by_id[g["home_team_id"]], "away_name": name_by_id[g["away_team_id"]]}
+            {**g, "home_name": name_by_id[g["home_team_id"]], "away_name": name_by_id[g["away_team_id"]],
+             "is_postseason": True}
             for g in postseason_upcoming if g["home_team_id"] in known_ids and g["away_team_id"] in known_ids
         ]
         if postseason_rows:
