@@ -46,6 +46,7 @@ from ingest_mlb_stats import fetch_schedule, POSTSEASON_GAME_TYPES
 app = Flask(__name__)
 
 import nfl_site
+import llm_query
 nfl_site.register_nfl_routes(app)
 
 # Simple HTTP Basic auth on every route (pages and /api/*). Defaults are the credentials
@@ -878,7 +879,32 @@ def api_ask():
     query = (body.get("query") or "").strip()
     if not query:
         return jsonify({"error": "empty query"}), 400
-    parsed = parse_pick_query(query, datetime.date.today())
+    today = datetime.date.today()
+
+    # LLM parser first (only if a key is configured) -- handles much broader phrasing
+    # across both sports; falls back to the regex parser (MLB-only) on any failure so the
+    # chat never breaks. See llm_query.py.
+    llm_parsed = None
+    try:
+        llm_parsed = llm_query.parse_query_with_llm(query, today)
+    except Exception as e:
+        print(f"LLM parser errored (falling back): {e}")
+
+    if llm_parsed and llm_parsed["sport"] == "nfl":
+        try:
+            if llm_parsed["mode"] == "prop":
+                result = nfl_site.build_nfl_prop_response(llm_parsed["count"], llm_parsed["threshold"],
+                                                           llm_parsed["stat_type"], llm_parsed["player_name"])
+            else:
+                result = nfl_site.build_nfl_picks_response(llm_parsed["mode"], llm_parsed["count"], llm_parsed["date"])
+        except Exception as e:
+            return jsonify({"error": f"NFL data request failed ({type(e).__name__}) -- try again.",
+                             "picks": [], "message": "Request failed, try again."}), 503
+        result.update(query=query, mode=llm_parsed["mode"], date=llm_parsed["date"],
+                      stat_type=llm_parsed.get("stat_type"), sport="nfl")
+        return jsonify(result)
+
+    parsed = llm_parsed if (llm_parsed and llm_parsed["sport"] == "mlb") else parse_pick_query(query, today)
     try:
         if parsed["mode"] == "prop" and parsed["stat_type"] == "pitcher_strikeouts":
             result = build_pitcher_strikeout_response(parsed["count"], parsed["date"],
@@ -894,7 +920,7 @@ def api_ask():
         # 500 the request.
         return jsonify({"error": f"MLB Stats API request failed ({type(e).__name__}) -- try again.",
                          "picks": [], "message": "Request failed, try again."}), 503
-    result.update(query=query, mode=parsed["mode"], date=parsed["date"], stat_type=parsed.get("stat_type"))
+    result.update(query=query, mode=parsed["mode"], date=parsed["date"], stat_type=parsed.get("stat_type"), sport="mlb")
     return jsonify(result)
 
 

@@ -185,6 +185,97 @@ def start_nfl_background(db_path, season):
     threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
 
 
+def team_upcoming_opponents():
+    """{team_abbr: (opponent_abbr, game_date)} -- each team's soonest upcoming game, from
+    the same predictions already built for the Today page."""
+    out = {}
+    for p in sorted(NFL_STATE.get("predictions", {}).values(), key=lambda p: p["date"]):
+        for team, opp in ((p["home_team"], p["away_team"]), (p["away_team"], p["home_team"])):
+            out.setdefault(team, (opp, p["date"]))
+    return out
+
+
+def find_player_team(db_path, player_name, season):
+    conn = sqlite3.connect(db_path)
+    row = conn.execute(
+        "SELECT team FROM player_games WHERE season=? AND lower(player_display_name)=lower(?) "
+        "ORDER BY week DESC LIMIT 1", (season, player_name)).fetchone()
+    conn.close()
+    return row[0] if row else None
+
+
+def build_nfl_picks_response(mode, count, target_date):
+    """Team-level favorite/upset picks for NFL, mirroring app.py's build_picks_response."""
+    if not NFL_STATE.get("ready"):
+        return {"picks": [], "message": "NFL data is still loading."}
+    candidates = [p for p in NFL_STATE["predictions"].values() if p.get("available") and p["date"] == target_date]
+    if not candidates:
+        return {"picks": [], "message": f"No NFL games with enough data to predict on {target_date}."}
+    if mode == "upset":
+        ranked = sorted(candidates, key=lambda p: abs(p["home_win_prob"] - 0.5))
+    else:
+        ranked = sorted(candidates, key=lambda p: max(p["home_win_prob"], 1 - p["home_win_prob"]), reverse=True)
+    picks = []
+    for p in ranked[:count]:
+        prob = p["home_win_prob"] if p["favored_team"] == p["home_name"] else 1 - p["home_win_prob"]
+        picks.append({"pick": p["favored_team"], "matchup": f"{p['away_name']} @ {p['home_name']}",
+                      "date": p["date"], "probability": prob})
+    label = "upset shots" if mode == "upset" else "picks"
+    return {"picks": picks, "message": f"Best NFL {label} for {target_date}."}
+
+
+def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
+    """Player prop picks for NFL -- a specific named player, or (if none named) the best
+    matchup across every player at the relevant position with an upcoming game."""
+    if not NFL_STATE.get("ready"):
+        return {"picks": [], "message": "NFL data is still loading."}
+    db_path, season = NFL_STATE["db_path"], NFL_STATE["season"]
+    opponents = team_upcoming_opponents()
+    label = nfl_props.STAT_LABELS.get(stat_type, stat_type)
+
+    if player_name:
+        team = find_player_team(db_path, player_name, season)
+        if not team or team not in opponents:
+            return {"picks": [], "message": f"Couldn't find an upcoming game for {player_name}."}
+        opp, _ = opponents[team]
+        result = nfl_props.project_player_stat(db_path, player_name, stat_type, threshold, season, opponent_team=opp)
+        if result is None:
+            return {"picks": [], "message": f"Not enough games played yet this season for {player_name}."}
+        return {"picks": [{"player": result["player"], "team": result["team"],
+                            "detail": f"vs {opp} · season avg {result['season_avg']}, "
+                                      f"matchup-adjusted {result['matchup_adjusted_avg']}",
+                            "probability": result["probability"]}],
+                "message": f"Best chance for {threshold}+ {label}."}
+
+    pos_group = nfl_props.STAT_POSITION_GROUP[stat_type]
+    members = nfl_props.POSITION_GROUP_MEMBERS[pos_group]
+    conn = sqlite3.connect(db_path)
+    placeholders = ",".join("?" * len(members))
+    df = pd.read_sql(f"SELECT DISTINCT player_display_name, team FROM player_games "
+                      f"WHERE season=? AND position IN ({placeholders})",
+                      conn, params=[season, *members])
+    conn.close()
+
+    candidates = []
+    for _, row in df.iterrows():
+        team = row["team"]
+        if team not in opponents:
+            continue
+        opp, _ = opponents[team]
+        result = nfl_props.project_player_stat(db_path, row["player_display_name"], stat_type,
+                                                threshold, season, opponent_team=opp)
+        if result:
+            candidates.append({"player": result["player"], "team": result["team"],
+                                "detail": f"vs {opp} · season avg {result['season_avg']}, "
+                                          f"matchup-adjusted {result['matchup_adjusted_avg']}",
+                                "probability": result["probability"]})
+    if not candidates:
+        return {"picks": [], "message": f"No {pos_group} players had enough games to project {label} yet."}
+    ranked = sorted(candidates, key=lambda c: c["probability"], reverse=True)[:count]
+    return {"picks": ranked, "message": f"Best chances for {threshold}+ {label} this week, "
+                                        f"matched against each opponent's allowed rate."}
+
+
 def register_nfl_routes(app):
     @app.route("/api/nfl/games")
     def nfl_games():
