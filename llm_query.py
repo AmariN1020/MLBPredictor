@@ -107,7 +107,13 @@ def parse_query_with_llm(query, today):
             text = text.strip("`").split("\n", 1)[-1]
         parsed = json.loads(text)
     except Exception as e:
-        print(f"LLM query parse failed (falling back to the regex parser): {type(e).__name__}: {e}")
+        detail = ""
+        resp = getattr(e, "response", None)
+        if resp is not None:
+            # Anthropic's error body says exactly what was wrong (bad model name, malformed
+            # key, over quota, etc.) and never echoes the key itself, so it's safe to log.
+            detail = f" | response body: {resp.text[:500]}"
+        print(f"LLM query parse failed (falling back to the regex parser): {type(e).__name__}: {e}{detail}")
         return None
 
     result = _validate(parsed)
