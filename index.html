@@ -35,6 +35,28 @@
   h1, h2, h3, h4, p { margin: 0; }
   .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
 
+  /* ---------- NFL sidebar (only shown when there's room beside the centered .wrap) ---------- */
+  .sidebar { position: fixed; top: 84px; left: calc(50vw + 564px); width: 300px;
+    max-height: calc(100vh - 104px); overflow-y: auto; display: none; }
+  @media (min-width: 1500px) { .sidebar.nfl-only { display: block; } }
+  .sb-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow);
+    padding: 14px 16px; margin-bottom: 16px; }
+  .sb-card h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin-bottom: 10px; }
+  .sb-news-item { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
+  .sb-news-item:last-child { border-bottom: 0; }
+  .sb-news-item .h { font-size: .84rem; font-weight: 700; line-height: 1.3; }
+  .sb-news-item .h:hover { color: var(--accent); }
+  .sb-news-item .t { font-size: .72rem; color: var(--text-3); margin-top: 3px; }
+  .sb-odds-row { display: flex; justify-content: space-between; align-items: center; padding: 7px 0; border-bottom: 1px solid var(--border); font-size: .82rem; }
+  .sb-odds-row:last-child { border-bottom: 0; }
+  .sb-odds-row .m { color: var(--text-2); }
+  .sb-odds-row .d { font-weight: 700; }
+  .sb-inj-row { display: flex; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--border); font-size: .82rem; }
+  .sb-inj-row:last-child { border-bottom: 0; }
+  .sb-inj-row .st { font-weight: 700; flex-shrink: 0; }
+  .sb-empty { font-size: .8rem; color: var(--text-3); padding: 4px 0; }
+  .sb-more { display: block; text-align: center; font-size: .78rem; color: var(--accent); margin-top: 8px; text-decoration: none; }
+
   /* ---------- top bar ---------- */
   .topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent);
     backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
@@ -361,6 +383,26 @@
     <div id="injuryBody" style="margin-top:14px"><div class="skeleton"></div></div>
   </section>
 </main>
+
+<aside class="sidebar nfl-only" id="nflSidebar" style="display:none">
+  <div class="sb-card">
+    <h3>This week's odds</h3>
+    <div id="sbOdds"><div class="sb-empty">Loading…</div></div>
+  </div>
+  <div class="sb-card">
+    <h3>Injury watch</h3>
+    <div id="sbInjuries"><div class="sb-empty">Loading…</div></div>
+    <a class="sb-more" href="#" onclick="showPage('injuries');return false;">See full report &rsaquo;</a>
+  </div>
+  <div class="sb-card">
+    <h3>Trade rumors</h3>
+    <div id="sbTrades"><div class="sb-empty">Loading…</div></div>
+  </div>
+  <div class="sb-card">
+    <h3>Latest news</h3>
+    <div id="sbNews"><div class="sb-empty">Loading…</div></div>
+  </div>
+</aside>
 
 <footer>
   <div class="wrap">
@@ -786,7 +828,7 @@ async function loadLive() {
 /* ---------- boot ---------- */
 /* ==================== NFL ==================== */
 let SPORT = 'mlb';
-let NFL_LOADED = { today: false, teams: false, injuries: false };
+let NFL_LOADED = { today: false, teams: false, injuries: false, sidebar: false };
 let NFL_INJURIES = [];
 const nflColor = abbr => (NFL_TEAM_COLORS[abbr] || '#64748b');
 const nflBadge = abbr => `<span style="display:inline-grid;place-items:center;width:34px;height:34px;border-radius:50%;
@@ -998,6 +1040,40 @@ async function loadNflInjuries() {
   const activePos = document.querySelector('#injuryPosFilter .chip.on')?.dataset.pos || 'ALL';
   renderNflInjuries(activePos);
 }
+function timeAgo(iso) {
+  if (!iso) return '';
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000));
+  if (mins < 60) return mins + 'm ago';
+  const hrs = Math.round(mins / 60);
+  return hrs < 24 ? hrs + 'h ago' : Math.round(hrs / 24) + 'd ago';
+}
+async function loadNflSidebar() {
+  let data;
+  try {
+    data = await getJSON('/api/nfl/sidebar');
+  } catch (e) {
+    ['sbOdds', 'sbInjuries', 'sbTrades', 'sbNews'].forEach(id =>
+      $(id).innerHTML = '<div class="sb-empty">Couldn’t load.</div>');
+    return;
+  }
+  $('sbOdds').innerHTML = data.odds.length ? data.odds.map(o => `
+    <div class="sb-odds-row"><span class="m">${o.away_team} @ ${o.home_team}</span><span class="d">${o.odds_details} · O/U ${o.over_under}</span></div>
+  `).join('') : '<div class="sb-empty">No lines posted yet.</div>';
+
+  $('sbInjuries').innerHTML = data.injury_watch.length ? data.injury_watch.map(p => `
+    <div class="sb-inj-row"><span>${p.player} <span class="faint small">(${p.team} ${p.position})</span></span><span class="st">${p.status}</span></div>
+  `).join('') : '<div class="sb-empty">Nothing notable right now.</div>';
+
+  $('sbTrades').innerHTML = data.trades.length ? data.trades.map(t => `
+    <a class="sb-news-item" href="${t.link}" target="_blank" rel="noopener">
+      <div class="h">${t.headline}</div><div class="t">${timeAgo(t.published)}</div></a>
+  `).join('') : '<div class="sb-empty">No trade news right now.</div>';
+
+  $('sbNews').innerHTML = data.news.length ? data.news.map(n => `
+    <a class="sb-news-item" href="${n.link}" target="_blank" rel="noopener">
+      <div class="h">${n.headline}</div><div class="t">${timeAgo(n.published)}</div></a>
+  `).join('') : '<div class="sb-empty">No news right now.</div>';
+}
 document.getElementById('injuryPosFilter').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
   document.querySelectorAll('#injuryPosFilter .chip').forEach(x => x.classList.toggle('on', x === b));
@@ -1058,6 +1134,7 @@ async function loadForSport() {
     $('recordBody').innerHTML = showSportUnavailable('Track record');
     $('howBody').innerHTML = '';
     if (!NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
+    if (!NFL_LOADED.sidebar) { NFL_LOADED.sidebar = true; loadNflSidebar(); }
   }
   document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
   document.querySelectorAll('.mlb-only').forEach(el => el.style.display = SPORT === 'mlb' ? '' : 'none');

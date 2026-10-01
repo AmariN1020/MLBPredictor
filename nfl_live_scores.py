@@ -68,6 +68,12 @@ def _game_snapshot(event):
     status = comp["status"]
     home = next(c for c in comp["competitors"] if c["homeAway"] == "home")
     away = next(c for c in comp["competitors"] if c["homeAway"] == "away")
+    odds_list = comp.get("odds") or []
+    odds = None
+    if odds_list:
+        o = odds_list[0]
+        odds = {"provider": (o.get("provider") or {}).get("name"), "details": o.get("details"),
+                "over_under": o.get("overUnder")}
     return {
         "event_id": event["id"],
         "home_team": home["team"]["abbreviation"], "away_team": away["team"]["abbreviation"],
@@ -76,6 +82,7 @@ def _game_snapshot(event):
         "state": status["type"]["state"],  # 'pre' | 'in' | 'post'
         "detail": status["type"]["shortDetail"],
         "period": status.get("period"), "clock": status.get("displayClock"),
+        "odds": odds,
     }
 
 

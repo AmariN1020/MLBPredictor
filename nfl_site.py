@@ -25,6 +25,7 @@ from ingest_nfl_stats import (build_dataset, fetch_games, fetch_injuries, fetch_
 from train_on_nfl_data import evaluate
 import nfl_props
 import nfl_live_scores
+import nfl_sidebar
 
 NFL_STATE = {"ready": False}
 
@@ -606,6 +607,14 @@ def register_nfl_routes(app):
             return jsonify({"error": "not ready"}), 503
         sent = send_gameday_injury_digest()
         return jsonify({"sent": sent})
+
+    @app.route("/api/nfl/sidebar")
+    def nfl_sidebar_route():
+        articles = nfl_sidebar.fetch_news()
+        news, trades = nfl_sidebar.split_news_and_trades(articles)
+        odds = nfl_sidebar.build_odds_board(nfl_live_scores.get_games())
+        injury_watch = nfl_sidebar.build_injury_watch(NFL_STATE.get("injuries"))
+        return jsonify({"news": news, "trades": trades, "odds": odds, "injury_watch": injury_watch})
 
     @app.route("/api/nfl/pick_accuracy")
     def nfl_pick_accuracy():
