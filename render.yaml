@@ -25,3 +25,5 @@ services:
         value: Amari
       - key: SITE_PASSWORD
         sync: false           # typed into the Render dashboard; never stored in git
+      - key: NTFY_TOPIC
+        sync: false           # ntfy.sh topic name -- works like a password, never stored in git

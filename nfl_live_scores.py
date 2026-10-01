@@ -20,11 +20,18 @@ The interval adapts: 15s while any game is actually in progress, 5 minutes other
 (no point hammering the endpoint on a random Tuesday with nothing live).
 
 Ephemeral, in-memory only (not persisted to a db) -- same spirit as app.py's
-/api/live for MLB. Not wired to any notification/texting yet; that's a separate,
-later piece (needs an SMS provider). This module only answers "what just happened,"
-kept as a rolling event log something else can read from.
+/api/live for MLB.
+
+Touchdown notifications go out via ntfy.sh (https://ntfy.sh) -- a free, no-signup
+push service: publishing is a single HTTP POST to a topic URL, and a phone subscribed
+to that same topic (via ntfy's free app) gets it instantly. No phone number, no
+account, no per-message cost -- the topic name itself is the only "credential" (it
+works like a password: anyone who knows it can publish or subscribe), so it's read
+from an env var rather than hardcoded. If NTFY_TOPIC isn't set, notifications are
+just silently skipped -- the detection/live-scores feature works fine without it.
 """
 import datetime
+import os
 import threading
 import time
 
@@ -32,6 +39,7 @@ import requests
 
 SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/scoreboard"
 SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary"
+NTFY_URL = "https://ntfy.sh"
 
 POLL_SECONDS_LIVE = 15
 POLL_SECONDS_IDLE = 300
@@ -96,6 +104,24 @@ def _check_scoring_plays(game):
         if event["is_touchdown"]:
             print(f"TD DETECTED: {event['text']} ({game['away_team']} @ {game['home_team']}, "
                   f"{event['away_score']}-{event['home_score']})")
+            _notify_touchdown(event)
+
+
+def _notify_touchdown(event):
+    topic = os.environ.get("NTFY_TOPIC")
+    if not topic:
+        return
+    try:
+        requests.post(
+            f"{NTFY_URL}/{topic}",
+            headers={"Title": f"Touchdown -- {event['away_team']} @ {event['home_team']}",
+                     "Tags": "football", "Priority": "high"},
+            data=(f"{event['text']}\n{event['away_team']} {event['away_score']} - "
+                  f"{event['home_team']} {event['home_score']} Q{event['period']} {event['clock']}").encode("utf-8"),
+            timeout=10,
+        )
+    except Exception as e:
+        print(f"ntfy notification failed (continuing): {e}")
 
 
 def _poll_once():
