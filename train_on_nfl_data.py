@@ -50,9 +50,20 @@ def load_and_clean(db_path):
     df["has_rest"] = df["rest_diff"].notna()
     df["rest_diff"] = df["rest_diff"].fillna(0.0)
 
+    # {pos}_missing_diff needs a team's season-to-date usage history at that position --
+    # same "no history yet" gap as pyth_diff/win_pct_diff, but imputed as neutral (0) with
+    # a flag rather than dropped, since unlike pyth_diff this is a sparse, mostly-zero
+    # signal already (most games have no missing starter at all) and dropping would throw
+    # away real pyth_diff/win_pct_diff signal from otherwise-gradable rows for no reason.
+    for pos in ("qb", "rb", "wr", "te"):
+        col = f"{pos}_missing_diff"
+        df[f"has_{pos}_missing"] = df[col].notna()
+        df[col] = df[col].fillna(0.0)
+
     print(f"Loaded {n_total} games, kept {len(df)} after dropping rows with no point-in-time "
           f"win_pct/pyth history (first game(s) of a season). Of those, "
-          f"{(~df['has_epa']).sum()} had no EPA data yet (imputed as neutral).")
+          f"{(~df['has_epa']).sum()} had no EPA data yet (imputed as neutral), "
+          f"{(~df['has_qb_missing']).sum()} had no starter-usage history yet (imputed as neutral).")
 
     df = df.sort_values(["season", "week"]).reset_index(drop=True)
     return df
@@ -74,6 +85,11 @@ FEATURE_SETS = {
     "pyth + epa + rest": ["pyth_diff", "net_epa_diff", "rest_diff"],
     "pyth + win_pct + epa": ["win_pct_diff", "pyth_diff", "net_epa_diff"],
     "pyth + win_pct + epa + rest": ["win_pct_diff", "pyth_diff", "net_epa_diff", "rest_diff"],
+    "qb_missing only": ["qb_missing_diff"],
+    "pyth + qb_missing": ["pyth_diff", "qb_missing_diff"],
+    "pyth + all missing": ["pyth_diff", "qb_missing_diff", "rb_missing_diff", "wr_missing_diff", "te_missing_diff"],
+    "pyth + win_pct + all missing": ["win_pct_diff", "pyth_diff", "qb_missing_diff", "rb_missing_diff",
+                                      "wr_missing_diff", "te_missing_diff"],
 }
 _NOT_LIVE_ELIGIBLE = set()  # every feature here is computable for a not-yet-played game
 

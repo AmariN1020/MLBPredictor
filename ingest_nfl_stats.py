@@ -188,6 +188,80 @@ def compute_point_in_time_team_features(games_df, team_week_df):
     return games_df
 
 
+# Position group -> (nflverse position codes, the usage stat used to rank who's "the
+# starter" at that spot). Not pass attempts for QB -- that column isn't kept in
+# player_games -- passing_yards is a fine volume proxy for the same purpose (we only need
+# it to RANK players against their own teammates, not as an absolute measure).
+STARTER_MISSING_POSITION_GROUPS = {
+    "qb": (["QB"], "passing_yards"),
+    "rb": (["RB"], "carries"),
+    "wr": (["WR"], "targets"),
+    "te": (["TE"], "targets"),
+}
+
+
+def compute_starter_missing_table(completed_df, player_games_df, pos_key):
+    """For one position group, figures out -- entering each week a team actually played
+    -- which player had been that team's season-to-date usage leader at that position
+    (strictly prior weeks only, same point-in-time discipline as every other feature),
+    then checks whether that exact player has a row in player_games for this week. No row
+    means he didn't play (hurt, suspended, etc.) -- this is a real, verifiable fact from
+    the box score, not a guess, which is why training on it is honest: a missing
+    confirmed starter is ground truth for completed games, unlike a prediction.
+
+    Returns one row per (season, team, week) with {pos_key}_missing in {0, 1, None}
+    (None = no usage history yet, e.g. a team's first game(s) of the season)."""
+    positions, stat_col = STARTER_MISSING_POSITION_GROUPS[pos_key]
+    sub = player_games_df[player_games_df["position"].isin(positions)]
+
+    home = completed_df[["season", "week", "home_team"]].rename(columns={"home_team": "team"})
+    away = completed_df[["season", "week", "away_team"]].rename(columns={"away_team": "team"})
+    skeleton = pd.concat([home, away], ignore_index=True).drop_duplicates()
+
+    rows = []
+    for (season, team), grp in skeleton.groupby(["season", "team"]):
+        weeks = sorted(grp["week"].unique())
+        team_rows = sub[(sub["season"] == season) & (sub["team"] == team)]
+        running = {}  # player_id -> cumulative stat_col through the last processed week
+        for w in weeks:
+            this_week_ids = set(team_rows[team_rows["week"] == w]["player_id"])
+            if running:
+                leader_id = max(running, key=running.get)
+                missing = 0 if leader_id in this_week_ids else 1
+            else:
+                missing = None
+            rows.append((season, team, w, missing))
+            this_week = team_rows[team_rows["week"] == w]
+            for _, r in this_week.iterrows():
+                running[r["player_id"]] = running.get(r["player_id"], 0.0) + (r[stat_col] or 0.0)
+    return pd.DataFrame(rows, columns=["season", "team", "week", f"{pos_key}_missing"])
+
+
+def compute_starter_missing_features(completed_df, player_games_df):
+    """Adds {pos}_missing_diff for qb/rb/wr/te to completed_df -- positive values favor
+    the home team (away team missing their guy helps home, same sign convention as every
+    other _diff column: win_pct_diff, pyth_diff, net_epa_diff)."""
+    if player_games_df.empty:
+        return completed_df
+    for col in ("passing_yards", "carries", "targets"):
+        if col not in player_games_df.columns:
+            player_games_df[col] = 0.0
+    player_games_df = player_games_df.copy()
+    for col in ("passing_yards", "carries", "targets"):
+        player_games_df[col] = player_games_df[col].fillna(0.0)
+
+    for pos_key in STARTER_MISSING_POSITION_GROUPS:
+        tbl = compute_starter_missing_table(completed_df, player_games_df, pos_key)
+        home_tbl = tbl.rename(columns={"team": "home_team", f"{pos_key}_missing": f"home_{pos_key}_missing"})
+        away_tbl = tbl.rename(columns={"team": "away_team", f"{pos_key}_missing": f"away_{pos_key}_missing"})
+        completed_df = completed_df.merge(home_tbl, on=["season", "week", "home_team"], how="left")
+        completed_df = completed_df.merge(away_tbl, on=["season", "week", "away_team"], how="left")
+        h, a = completed_df[f"home_{pos_key}_missing"], completed_df[f"away_{pos_key}_missing"]
+        completed_df[f"{pos_key}_missing_diff"] = (a - h).where(h.notna() & a.notna())
+        completed_df.drop(columns=[f"home_{pos_key}_missing", f"away_{pos_key}_missing"], inplace=True)
+    return completed_df
+
+
 def build_dataset(seasons, db_path):
     """seasons: list of ints. Pulls games.csv once (covers everything), team-week stats
     once per season, computes point-in-time features, and replaces the `real_games` /
@@ -206,17 +280,28 @@ def build_dataset(seasons, db_path):
             print(f"  {s}: team-week stats unavailable yet ({e}) -- EPA will be missing for this season")
     team_week_df = pd.concat(team_week_frames, ignore_index=True) if team_week_frames else pd.DataFrame()
 
+    print(f"Fetching player-week stats for {seasons} (for starter-missing features)...")
+    player_frames = []
+    for s in seasons:
+        try:
+            player_frames.append(fetch_player_week_stats(s))
+        except Exception as e:
+            print(f"  {s}: player-week stats unavailable yet ({e}) -- starter-missing features will be missing")
+    player_games_df = pd.concat(player_frames, ignore_index=True) if player_frames else pd.DataFrame()
+
     completed = all_games[(all_games["game_type"] == "REG") & all_games["home_score"].notna()].copy()
     upcoming = all_games[all_games["home_score"].isna()].copy()
     print(f"  -> {len(completed)} completed regular-season games, {len(upcoming)} upcoming")
 
     completed["home_won"] = (completed["home_score"] > completed["away_score"]).astype(int)
     completed = compute_point_in_time_team_features(completed, team_week_df) if not team_week_df.empty else completed
+    completed = compute_starter_missing_features(completed, player_games_df)
 
     keep_cols = ["game_id", "season", "week", "gameday", "weekday", "gametime", "home_team", "away_team",
                  "home_score", "away_score", "home_won", "home_rest", "away_rest",
                  "spread_line", "home_moneyline", "away_moneyline",
-                 "win_pct_diff", "pyth_diff", "net_epa_diff", "rest_diff"]
+                 "win_pct_diff", "pyth_diff", "net_epa_diff", "rest_diff",
+                 "qb_missing_diff", "rb_missing_diff", "wr_missing_diff", "te_missing_diff"]
     completed = completed[[c for c in keep_cols if c in completed.columns]]
 
     upcoming_cols = ["game_id", "season", "week", "gameday", "weekday", "gametime", "home_team", "away_team",

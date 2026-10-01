@@ -823,9 +823,18 @@ async function openNflGame(gameId) {
   const n = d.n_teams || 32;
   const head = (abbr, name, rec, pctHtml) => `<div class="m-team">${nflBadge(abbr)}<div class="nm">${name}</div>${pctHtml}<div class="rc">${rec || ''}</div></div>`;
   if (!d.available) {
+    const basicInjury = [];
+    for (const [pos, label] of [['qb', 'QB'], ['rb', 'RB'], ['wr', 'WR'], ['te', 'TE']]) {
+      const f = (d.injury_flags || {})[pos]; if (!f) continue;
+      for (const [side, teamName] of [['away', d.away_name], ['home', d.home_name]]) {
+        const p = f[side];
+        if (p && p.status) basicInjury.push(`<b>${teamName}</b> ${label} ${p.player} — ${p.status}`);
+      }
+    }
     $('modal').innerHTML = close + `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}${d.gametime ? ' · ' + formatNflTime(d.gametime) : ''}</div>
       <div class="m-teams">${head(d.away_team, d.away_name, d.away_record, '')}<div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, '')}</div>
-      <div class="m-why">${d.reason}</div>`;
+      <div class="m-why">${d.reason}</div>
+      ${basicInjury.length ? `<div class="m-why">${basicInjury.join('<br>')}</div>` : ''}`;
     return;
   }
   const hp = d.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = confidence(favP);
@@ -836,6 +845,16 @@ async function openNflGame(gameId) {
     ? `<div class="m-why">If ${d.away_name} and ${d.home_name} were exactly even on point differential and record,
         home field alone would make <b>${d.home_name}</b> about <b>${pct(hfb)}</b> to win.
         The rest of ${d.favored_team}'s ${pct(favP)} comes from the teams' actual performance so far.</div>` : '';
+  const injuryLines = [];
+  for (const [pos, label] of [['qb', 'QB'], ['rb', 'RB'], ['wr', 'WR'], ['te', 'TE']]) {
+    const f = (d.injury_flags || {})[pos]; if (!f) continue;
+    for (const [side, teamName] of [['away', d.away_name], ['home', d.home_name]]) {
+      const p = f[side];
+      if (p && p.status) injuryLines.push(
+        `<b>${teamName}</b> ${label} ${p.player} — ${p.status}${pos === 'qb' ? ' (factored into the win chance above)' : ' (informational only — not yet shown to improve predictions enough to use)'}`);
+    }
+  }
+  const injuryWatch = injuryLines.length ? `<div class="m-why">${injuryLines.join('<br>')}</div>` : '';
   $('modal').innerHTML = close +
     `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}${d.gametime ? ' · ' + formatNflTime(d.gametime) : ''}</div>
      <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
@@ -844,6 +863,7 @@ async function openNflGame(gameId) {
      <div class="probbar" style="height:10px"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(d.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(d.home_team)}"></span></div>
      <div class="m-why"><b>${d.favored_team}</b> is favored. ${d.summary}</div>
      ${hfbLine}
+     ${injuryWatch}
      <table class="cmp"><tr><td></td><td>${d.away_name}</td><td>${d.home_name}</td></tr>
        ${row('Record', d.away_record || '–', d.home_record || '–')}
        ${row('Win % rank (of ' + n + ')', as.win_pct_rank ? ordinal(as.win_pct_rank) : '–', hs.win_pct_rank ? ordinal(hs.win_pct_rank) : '–')}

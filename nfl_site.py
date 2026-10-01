@@ -19,7 +19,7 @@ import time
 import pandas as pd
 from flask import jsonify, request
 
-from ingest_nfl_stats import build_dataset, fetch_games, fetch_injuries
+from ingest_nfl_stats import build_dataset, fetch_games, fetch_injuries, STARTER_MISSING_POSITION_GROUPS
 from train_on_nfl_data import evaluate
 import nfl_props
 
@@ -126,7 +126,7 @@ def build_injury_report(season):
         injury = r.get("report_primary_injury") or r.get("practice_primary_injury") or None
         players.append({
             "team": r["team"], "team_name": NFL_TEAM_NAMES.get(r["team"], r["team"]),
-            "player": r["full_name"], "position": r["position"],
+            "player": r["full_name"], "position": r["position"], "player_id": r["gsis_id"],
             "status": r["report_status"] or None,
             "injury": injury if isinstance(injury, str) else None,
             "practice_status": r.get("practice_status") or None,
@@ -134,7 +134,42 @@ def build_injury_report(season):
     return {"week": latest_week, "players": players}
 
 
-def build_nfl_prediction(g, model, features, team_stats):
+def build_position_missing_map(db_path, season, injuries):
+    """For every team, finds this season's usage leader at QB/RB/WR/TE (same method as
+    the historical training feature in ingest_nfl_stats.py, just evaluated as of "now"
+    instead of entering a specific past game) and checks the live injury report for his
+    status. qb_missing_diff is the one position proven (via train_on_nfl_data.py's
+    ablation) to actually improve the win-probability model, so it feeds the prediction
+    directly; rb/wr/te showed no measurable improvement in that same backtest, so they're
+    returned for display only -- an honest flag, not a weight we didn't actually verify."""
+    injury_by_player = {p["player_id"]: p for p in (injuries or {}).get("players") or []}
+    conn = sqlite3.connect(db_path)
+    pg = pd.read_sql("SELECT player_id, player_display_name, team, position, "
+                      "passing_yards, carries, targets FROM player_games WHERE season=?",
+                      conn, params=[season])
+    conn.close()
+    for col in ("passing_yards", "carries", "targets"):
+        pg[col] = pg[col].fillna(0.0)
+
+    out = {}
+    for team, team_rows in pg.groupby("team"):
+        detail = {}
+        for pos_key, (positions, stat_col) in STARTER_MISSING_POSITION_GROUPS.items():
+            sub = team_rows[team_rows["position"].isin(positions)]
+            if sub.empty:
+                detail[pos_key] = {"missing": None, "player": None, "status": None}
+                continue
+            totals = sub.groupby(["player_id", "player_display_name"])[stat_col].sum()
+            leader_id, leader_name = totals.idxmax()
+            inj = injury_by_player.get(leader_id)
+            status = inj["status"] if inj else None
+            detail[pos_key] = {"missing": 1 if status in ("Out", "Doubtful") else 0,
+                                "player": leader_name, "status": status}
+        out[team] = detail
+    return out
+
+
+def build_nfl_prediction(g, model, features, team_stats, position_missing=None):
     home, away = g["home_team"], g["away_team"]
     h_stats, a_stats = team_stats.get(home), team_stats.get(away)
     base = {
@@ -149,20 +184,42 @@ def build_nfl_prediction(g, model, features, team_stats):
         return {**base, "available": False,
                 "reason": "Not enough completed games yet this season for one of these teams."}
 
+    position_missing = position_missing or {}
+    home_pm, away_pm = position_missing.get(home, {}), position_missing.get(away, {})
+    injury_flags = {pos: {"home": home_pm.get(pos, {}), "away": away_pm.get(pos, {})}
+                     for pos in STARTER_MISSING_POSITION_GROUPS}
+
+    def missing_diff(pos):
+        h, a = home_pm.get(pos, {}).get("missing"), away_pm.get(pos, {}).get("missing")
+        return (a - h) if h is not None and a is not None else None
+
     values = {"win_pct_diff": h_stats["win_pct"] - a_stats["win_pct"],
               "pyth_diff": h_stats["pyth_pct"] - a_stats["pyth_pct"]}
+    for pos in STARTER_MISSING_POSITION_GROUPS:
+        md = missing_diff(pos)
+        if md is not None:
+            values[f"{pos}_missing_diff"] = md
     if any(f not in values for f in features):
-        return {**base, "available": False, "reason": "This feature isn't computable live yet."}
+        return {**base, "available": False, "reason": "This feature isn't computable live yet.",
+                "injury_flags": injury_flags}
 
     X = pd.DataFrame([[values[f] for f in features]], columns=features)
     prob_home = float(model.predict_proba(X)[0, 1])
     favored = home if prob_home >= 0.5 else away
     favored_prob = prob_home if prob_home >= 0.5 else 1 - prob_home
+
+    qb_note = ""
+    for team_name, pm in ((home, home_pm), (away, away_pm)):
+        qb = pm.get("qb", {})
+        if qb.get("missing") == 1:
+            qb_note += f" {NFL_TEAM_NAMES.get(team_name, team_name)}'s starting QB ({qb['player']}) is {qb['status']}, already factored into this number."
+
     return {
         **base, "available": True, "home_win_prob": prob_home, "favored_team": favored,
         "summary": (f"{NFL_TEAM_NAMES.get(favored, favored)} is favored, {favored_prob:.0%} to win, "
                     f"based on this season's point differential so far ({home}: "
-                    f"{h_stats['pyth_pct']:.0%} vs {away}: {a_stats['pyth_pct']:.0%})."),
+                    f"{h_stats['pyth_pct']:.0%} vs {away}: {a_stats['pyth_pct']:.0%})." + qb_note),
+        "injury_flags": injury_flags,
     }
 
 
@@ -190,13 +247,14 @@ def init_nfl_state(db_path, season):
     home_field_baseline = float(model.predict_proba(zero_row)[0, 1])
 
     injuries = build_injury_report(season)
+    position_missing = build_position_missing_map(db_path, season, injuries)
 
     today = datetime.date.today().isoformat()
     window_end = (datetime.date.today() + datetime.timedelta(days=28)).isoformat()
     upcoming = upcoming[(upcoming["season"] == season) & (upcoming["gameday"] >= today) &
                         (upcoming["gameday"] <= window_end)]
 
-    predictions = {g["game_id"]: build_nfl_prediction(g, model, stats["features"], team_stats)
+    predictions = {g["game_id"]: build_nfl_prediction(g, model, stats["features"], team_stats, position_missing)
                    for _, g in upcoming.iterrows()}
 
     teams = [{"abbr": t, "name": NFL_TEAM_NAMES.get(t, t), "record": records.get(t, {"wins": 0, "losses": 0})}
@@ -210,6 +268,7 @@ def init_nfl_state(db_path, season):
     NFL_STATE["season"] = season
     NFL_STATE["db_path"] = db_path
     NFL_STATE["home_field_baseline"] = home_field_baseline
+    NFL_STATE["position_missing"] = position_missing
     NFL_STATE["injuries"] = injuries
     NFL_STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
     NFL_STATE["ready"] = True

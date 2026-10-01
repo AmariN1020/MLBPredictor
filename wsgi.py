@@ -30,7 +30,23 @@ if not os.path.exists(DB):
     os.makedirs(os.path.dirname(os.path.abspath(DB)), exist_ok=True)
     shutil.copy(SEED, DB)
 
-if not os.path.exists(NFL_DB):
+def _nfl_db_needs_reseed():
+    """True if the persistent disk's NFL db predates the qb/rb/wr/te starter-missing
+    feature (a new real_games column, backfilled across all 21 historical seasons in the
+    new seed) -- without this, the live disk would just keep its old schema forever, since
+    the daily refresh only re-ingests the CURRENT season, not the full history this feature
+    needed to be trained on. Self-describing (checks for the actual column) rather than a
+    version number, so it naturally becomes a no-op once the disk has caught up."""
+    try:
+        conn = sqlite3.connect(NFL_DB)
+        cols = [r[1] for r in conn.execute("PRAGMA table_info(real_games)").fetchall()]
+        conn.close()
+        return "qb_missing_diff" not in cols
+    except Exception:
+        return True
+
+
+if not os.path.exists(NFL_DB) or _nfl_db_needs_reseed():
     os.makedirs(os.path.dirname(os.path.abspath(NFL_DB)), exist_ok=True)
     shutil.copy(NFL_SEED, NFL_DB)
 
