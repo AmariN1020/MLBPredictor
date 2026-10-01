@@ -15,6 +15,7 @@ import datetime
 import sqlite3
 import threading
 import time
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from flask import jsonify, request
@@ -134,6 +135,80 @@ def build_injury_report(season):
             "practice_status": r.get("practice_status") or None,
         })
     return {"week": latest_week, "players": players}
+
+
+def _eastern_today():
+    """Same reasoning as app.py's todays_date(): the server runs on UTC, but "today" for
+    an NFL game day has to mean US Eastern, or this fires a day early/late exactly the
+    way the MLB live-scores bug did."""
+    return datetime.datetime.now(ZoneInfo("America/New_York")).date()
+
+
+def build_gameday_injury_digest(today=None):
+    """Every QB/RB/WR/TE with an actual injury-report status (Out/Doubtful/Questionable),
+    grouped by team, for ONLY the teams playing today -- not a full-league dump. Returns
+    None if there's no NFL game today at all (nothing to send), or a dict with a human-
+    readable "lines" list ready to join into a notification body."""
+    today = today or _eastern_today().isoformat()
+    todays_games = [p for p in NFL_STATE.get("predictions", {}).values() if p.get("date") == today]
+    if not todays_games:
+        return None
+
+    teams_today = set()
+    for g in todays_games:
+        teams_today.add(g["home_team"])
+        teams_today.add(g["away_team"])
+
+    injuries = NFL_STATE.get("injuries") or {}
+    players = [p for p in injuries.get("players", []) if p["team"] in teams_today and p.get("status")]
+
+    lines = []
+    if not players:
+        lines.append("No players with an official injury designation for today's games.")
+    else:
+        by_team = {}
+        for p in players:
+            by_team.setdefault(p["team"], []).append(p)
+        for team in sorted(by_team):
+            lines.append(f"{NFL_TEAM_NAMES.get(team, team)}:")
+            for p in sorted(by_team[team], key=lambda p: INJURY_STATUS_ORDER.get(p["status"], 9)):
+                detail = f" ({p['injury']})" if p.get("injury") else ""
+                lines.append(f"  {p['player']} ({p['position']}) -- {p['status']}{detail}")
+    return {"date": today, "teams": sorted(teams_today), "lines": lines}
+
+
+_digest_sent_date = None
+
+
+def send_gameday_injury_digest():
+    digest = build_gameday_injury_digest()
+    if digest is None:
+        return False  # no NFL game today -- nothing to send
+    message = "\n".join(digest["lines"])
+    return nfl_live_scores.send_notification(
+        title=f"Game day injury report -- {digest['date']}",
+        message=message, tags="warning,football", priority="default",
+    )
+
+
+def gameday_digest_loop(send_hour=10):
+    """Checks once an hour whether it's past send_hour local (Eastern) time and today's
+    digest hasn't gone out yet -- rather than computing an exact sleep-until offset, so
+    it keeps working correctly even if the process restarts mid-day. By send_hour, every
+    game today (Thursday/Sunday/Monday alike) already has its official injury status
+    filed (even a Thursday game's report finalizes the prior day), so there's nothing
+    here that's still pending that early."""
+    global _digest_sent_date
+    while True:
+        try:
+            now = datetime.datetime.now(ZoneInfo("America/New_York"))
+            if now.hour >= send_hour and _digest_sent_date != now.date():
+                sent = send_gameday_injury_digest()
+                _digest_sent_date = now.date()
+                print(f"Gameday injury digest {'sent' if sent else 'skipped (no game today, or NTFY_TOPIC unset)'}")
+        except Exception as e:
+            print(f"Gameday digest check failed (will retry next cycle): {e}")
+        time.sleep(3600)
 
 
 ROSTER_STATUS_LABELS = {
@@ -331,6 +406,7 @@ def start_nfl_background(db_path, season):
         init_nfl_state(db_path, season)
     threading.Thread(target=_boot, daemon=True).start()
     threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
+    threading.Thread(target=gameday_digest_loop, daemon=True).start()
     nfl_live_scores.start_live_score_polling()
 
 
@@ -508,6 +584,28 @@ def register_nfl_routes(app):
             return jsonify({"available": False,
                             "reason": "No injury report available yet for this season.", "players": []})
         return jsonify({"available": True, "week": inj["week"], "players": inj["players"]})
+
+    @app.route("/api/nfl/gameday_digest_preview")
+    def nfl_gameday_digest_preview():
+        """Read-only preview of today's game-day injury digest (what the 10am auto-send
+        would contain) without actually sending a notification -- for checking the
+        content is right before relying on the real scheduled send."""
+        if not NFL_STATE.get("ready"):
+            return jsonify({"error": "not ready"}), 503
+        digest = build_gameday_injury_digest()
+        if digest is None:
+            return jsonify({"available": False, "reason": "No NFL game today."})
+        return jsonify({"available": True, **digest})
+
+    @app.route("/api/nfl/gameday_digest_send", methods=["POST"])
+    def nfl_gameday_digest_send():
+        """Manually fires today's game-day injury digest notification right now (same
+        content/path as the automatic 10am send) -- for testing the real end-to-end
+        notification without waiting for the scheduled time."""
+        if not NFL_STATE.get("ready"):
+            return jsonify({"error": "not ready"}), 503
+        sent = send_gameday_injury_digest()
+        return jsonify({"sent": sent})
 
     @app.route("/api/nfl/pick_accuracy")
     def nfl_pick_accuracy():

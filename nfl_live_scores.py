@@ -111,21 +111,34 @@ def _check_scoring_plays(game):
             _notify_touchdown(event)
 
 
-def _notify_touchdown(event):
+def send_notification(title, message, tags="", priority="default"):
+    """Posts to the configured ntfy.sh topic -- shared by touchdown alerts and anything
+    else that wants to push through the same channel (e.g. the game-day injury digest
+    in nfl_site.py). No-ops (returns False) if NTFY_TOPIC isn't set, so callers don't
+    need their own guard."""
     topic = os.environ.get("NTFY_TOPIC")
     if not topic:
-        return
+        return False
     try:
         requests.post(
             f"{NTFY_URL}/{topic}",
-            headers={"Title": f"Touchdown -- {event['away_team']} @ {event['home_team']}",
-                     "Tags": "football", "Priority": "high"},
-            data=(f"{event['text']}\n{event['away_team']} {event['away_score']} - "
-                  f"{event['home_team']} {event['home_score']} Q{event['period']} {event['clock']}").encode("utf-8"),
+            headers={"Title": title, "Tags": tags, "Priority": priority},
+            data=message.encode("utf-8"),
             timeout=10,
         )
+        return True
     except Exception as e:
         print(f"ntfy notification failed (continuing): {e}")
+        return False
+
+
+def _notify_touchdown(event):
+    send_notification(
+        title=f"Touchdown -- {event['away_team']} @ {event['home_team']}",
+        message=(f"{event['text']}\n{event['away_team']} {event['away_score']} - "
+                 f"{event['home_team']} {event['home_score']} Q{event['period']} {event['clock']}"),
+        tags="football", priority="high",
+    )
 
 
 def _poll_once():
