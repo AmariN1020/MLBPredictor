@@ -19,7 +19,8 @@ import time
 import pandas as pd
 from flask import jsonify, request
 
-from ingest_nfl_stats import build_dataset, fetch_games, fetch_injuries, STARTER_MISSING_POSITION_GROUPS
+from ingest_nfl_stats import (build_dataset, fetch_games, fetch_injuries, fetch_rosters,
+                               STARTER_MISSING_POSITION_GROUPS)
 from train_on_nfl_data import evaluate
 import nfl_props
 
@@ -134,15 +135,34 @@ def build_injury_report(season):
     return {"week": latest_week, "players": players}
 
 
-def build_position_missing_map(db_path, season, injuries):
+ROSTER_STATUS_LABELS = {
+    "RES": "Reserve (e.g. injured reserve)", "CUT": "Released", "RET": "Retired",
+    "DEV": "Practice squad", "EXE": "Exempt list",
+}
+
+
+def build_position_missing_map(db_path, season, injuries, rosters=None):
     """For every team, finds this season's usage leader at QB/RB/WR/TE (same method as
     the historical training feature in ingest_nfl_stats.py, just evaluated as of "now"
-    instead of entering a specific past game) and checks the live injury report for his
-    status. qb_missing_diff is the one position proven (via train_on_nfl_data.py's
-    ablation) to actually improve the win-probability model, so it feeds the prediction
-    directly; rb/wr/te showed no measurable improvement in that same backtest, so they're
-    returned for display only -- an honest flag, not a weight we didn't actually verify."""
+    instead of entering a specific past game) and checks two live sources for his status:
+
+    - roster status (ACT/RES/CUT/RET/...) -- posts same-day on a real transaction (e.g.
+      placed on injured reserve), so it catches a player who's clearly out well before
+      his team has filed a fresh weekly injury report for him (verified live: a player
+      who missed last week with no new practice-report entry yet still shows non-'ACT').
+    - the official weekly injury report's Out/Doubtful tag -- catches the shorter-term,
+      still-on-the-roster case a roster-status check alone would miss.
+
+    qb_missing_diff is the one position proven (via train_on_nfl_data.py's ablation) to
+    actually improve the win-probability model, so it feeds the prediction directly;
+    rb/wr/te showed no measurable improvement in that same backtest, so they're returned
+    for display only -- an honest flag, not a weight we didn't actually verify."""
     injury_by_player = {p["player_id"]: p for p in (injuries or {}).get("players") or []}
+    roster_status_by_player = {}
+    if rosters is not None and not rosters.empty:
+        latest = rosters[rosters["week"] == rosters["week"].max()]
+        roster_status_by_player = dict(zip(latest["gsis_id"], latest["status"]))
+
     conn = sqlite3.connect(db_path)
     pg = pd.read_sql("SELECT player_id, player_display_name, team, position, "
                       "passing_yards, carries, targets FROM player_games WHERE season=?",
@@ -161,10 +181,15 @@ def build_position_missing_map(db_path, season, injuries):
                 continue
             totals = sub.groupby(["player_id", "player_display_name"])[stat_col].sum()
             leader_id, leader_name = totals.idxmax()
+
             inj = injury_by_player.get(leader_id)
-            status = inj["status"] if inj else None
-            detail[pos_key] = {"missing": 1 if status in ("Out", "Doubtful") else 0,
-                                "player": leader_name, "status": status}
+            inj_status = inj["status"] if inj else None
+            roster_status = roster_status_by_player.get(leader_id)
+            off_roster = roster_status is not None and roster_status != "ACT"
+
+            missing = 1 if (inj_status in ("Out", "Doubtful") or off_roster) else 0
+            status = ROSTER_STATUS_LABELS.get(roster_status, roster_status) if off_roster else inj_status
+            detail[pos_key] = {"missing": missing, "player": leader_name, "status": status}
         out[team] = detail
     return out
 
@@ -247,7 +272,12 @@ def init_nfl_state(db_path, season):
     home_field_baseline = float(model.predict_proba(zero_row)[0, 1])
 
     injuries = build_injury_report(season)
-    position_missing = build_position_missing_map(db_path, season, injuries)
+    try:
+        rosters = fetch_rosters(season)
+    except Exception as e:
+        print(f"NFL roster-status fetch failed (continuing without it): {e}")
+        rosters = None
+    position_missing = build_position_missing_map(db_path, season, injuries, rosters)
 
     today = datetime.date.today().isoformat()
     window_end = (datetime.date.today() + datetime.timedelta(days=28)).isoformat()

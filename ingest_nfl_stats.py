@@ -72,6 +72,16 @@ def fetch_injuries(season):
     return _get_csv(f"injuries/injuries_{season}.csv")
 
 
+def fetch_rosters(season):
+    """Weekly roster status (ACT/RES/CUT/RET/...) per player -- verified live: this posts
+    same-day on a real transaction (e.g. a player placed on injured reserve), well ahead of
+    the official practice-participation injury report (which only files Wed-Fri and only
+    describes week-to-week game status, not a standing roster move). A non-'ACT' status
+    is the more reliable signal for "is this guy playable at all right now," especially
+    for a player who was hurt mid-game and hasn't had a fresh injury report filed yet."""
+    return _get_csv(f"rosters/roster_{season}.csv")
+
+
 def fetch_player_week_stats(season):
     """One row per player per week -- passing/rushing/receiving box score, plus which
     opponent they faced that week (opponent_team). Used for player props (QB passing
