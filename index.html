@@ -344,6 +344,7 @@
     <div class="page-head"><div><h1>Live scores</h1>
       <p class="lede">Today's games, updating every 20 seconds. <span id="liveUpdated" class="faint"></span></p></div></div>
     <div class="game-grid" id="liveGrid"><div class="skeleton"></div></div>
+    <div class="section nfl-only" id="nflScoringFeed" style="display:none"></div>
   </section>
 
   <!-- ================= NFL INJURIES ================= -->
@@ -413,8 +414,15 @@ function showPage(name) {
   window.scrollTo({ top: 0 });
   if (name === 'teams' && SPORT === 'mlb' && !teamsLoaded) { teamsLoaded = true; loadTeams(); }
   if (name === 'teams' && SPORT === 'nfl' && !NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
-  if (name === 'live' && SPORT === 'mlb') { loadLive(); if (!livePoll) livePoll = setInterval(loadLive, 20000); }
-  else if (livePoll) { clearInterval(livePoll); livePoll = null; }
+  if (name === 'live') {
+    // Always rebuild the interval (rather than just "start if none running") -- if the
+    // sport was switched while already sitting on this page, a stale interval would
+    // otherwise keep calling the OTHER sport's load function every 20s forever.
+    if (livePoll) { clearInterval(livePoll); livePoll = null; }
+    const loadFn = SPORT === 'mlb' ? loadLive : loadNflLive;
+    loadFn();
+    livePoll = setInterval(loadFn, 20000);
+  } else if (livePoll) { clearInterval(livePoll); livePoll = null; }
   if (name === 'injuries' && SPORT === 'nfl' && !NFL_LOADED.injuries) { NFL_LOADED.injuries = true; loadNflInjuries(); }
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showPage(b.dataset.page); });
@@ -995,6 +1003,49 @@ document.getElementById('injuryPosFilter').addEventListener('click', e => {
   document.querySelectorAll('#injuryPosFilter .chip').forEach(x => x.classList.toggle('on', x === b));
   renderNflInjuries(b.dataset.pos);
 });
+function nflLiveGameCard(g) {
+  const live = g.state === 'in', fin = g.state === 'post';
+  const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${g.detail || ''}</span>`
+    : `<span class="badge b-neutral">${fin ? 'Final' : g.detail}</span>`;
+  const row = (abbr, name, score) => `<div class="lrow">${nflBadge(abbr)}<div class="nm">${name}</div><div class="sc">${score}</div></div>`;
+  return `<div class="game" style="cursor:default"><div class="game-top">${status}</div>
+    ${row(g.away_team, g.away_name, g.away_score)}${row(g.home_team, g.home_name, g.home_score)}</div>`;
+}
+function renderNflScoringFeed(events) {
+  const box = $('nflScoringFeed');
+  if (!events.length) { box.innerHTML = ''; return; }
+  box.innerHTML = `<div class="section-head"><h2>Recent touchdowns</h2></div>
+    <div class="card">${events.map(e => `
+      <div class="inj-row">
+        <div style="flex:1">
+          <div class="inj-name">${e.text}</div>
+          <div class="inj-detail">${e.away_team} @ ${e.home_team} · ${e.away_score}-${e.home_score} · Q${e.period} ${e.clock}</div>
+        </div>
+        <span class="badge b-hit">${e.play_type}</span>
+      </div>`).join('')}</div>`;
+}
+async function loadNflLive() {
+  let data;
+  try {
+    data = await getJSON('/api/nfl/live');
+  } catch (e) {
+    $('liveGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load live scores — will retry automatically.</div>';
+    return;
+  }
+  if (!data.available || !data.games.length) {
+    $('liveGrid').innerHTML = `<div class="card empty" style="grid-column:1/-1">${data.reason || 'No NFL games right now.'}</div>`;
+    $('nflScoringFeed').innerHTML = '';
+    return;
+  }
+  $('liveUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const live = data.games.filter(g => g.state !== 'pre');
+  $('liveGrid').innerHTML = live.length ? live.map(nflLiveGameCard).join('')
+    : '<div class="card empty" style="grid-column:1/-1">No NFL games in progress right now — check back at kickoff.</div>';
+  try {
+    const ev = await getJSON('/api/nfl/scoring_events?touchdowns_only=1');
+    renderNflScoringFeed(ev.events || []);
+  } catch (e) { /* non-fatal -- the live grid above already rendered fine */ }
+}
 async function loadForSport() {
   if (SPORT === 'mlb') {
     $('gameGrid').classList.add('game-grid');
@@ -1007,7 +1058,6 @@ async function loadForSport() {
     $('recordBody').innerHTML = showSportUnavailable('Track record');
     $('howBody').innerHTML = '';
     if (!NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
-    $('liveGrid').innerHTML = showSportUnavailable('Live scores');
   }
   document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
   document.querySelectorAll('.mlb-only').forEach(el => el.style.display = SPORT === 'mlb' ? '' : 'none');

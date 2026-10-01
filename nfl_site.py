@@ -23,6 +23,7 @@ from ingest_nfl_stats import (build_dataset, fetch_games, fetch_injuries, fetch_
                                STARTER_MISSING_POSITION_GROUPS)
 from train_on_nfl_data import evaluate
 import nfl_props
+import nfl_live_scores
 
 NFL_STATE = {"ready": False}
 
@@ -330,6 +331,7 @@ def start_nfl_background(db_path, season):
         init_nfl_state(db_path, season)
     threading.Thread(target=_boot, daemon=True).start()
     threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
+    nfl_live_scores.start_live_score_polling()
 
 
 def team_upcoming_opponents():
@@ -514,6 +516,13 @@ def register_nfl_routes(app):
 
     @app.route("/api/nfl/live")
     def nfl_live():
-        return jsonify({"available": False,
-                         "reason": "Live in-game scores for NFL aren't built yet -- coming in a follow-up.",
-                         "games": []})
+        games = nfl_live_scores.get_games()
+        if not games:
+            return jsonify({"available": False,
+                             "reason": "No NFL game data available right now.", "games": []})
+        return jsonify({"available": True, "games": games})
+
+    @app.route("/api/nfl/scoring_events")
+    def nfl_scoring_events():
+        touchdowns_only = request.args.get("touchdowns_only") == "1"
+        return jsonify({"events": nfl_live_scores.get_recent_events(touchdowns_only=touchdowns_only)})
