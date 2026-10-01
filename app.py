@@ -68,7 +68,7 @@ def require_login():
         pass_ok = hmac.compare_digest(auth.password.encode(), SITE_PASSWORD.encode())
         if user_ok and pass_ok:
             return None
-    return Response("Login required.", 401, {"WWW-Authenticate": 'Basic realm="MLB Predictor"'})
+    return Response("Login required.", 401, {"WWW-Authenticate": 'Basic realm="GoodPicks"'})
 
 
 @app.before_request
