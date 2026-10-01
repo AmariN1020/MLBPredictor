@@ -16,8 +16,9 @@ Two-tier polling to keep request volume down:
     against what was seen last poll.
   - only for a game whose score just changed do we fetch that game's heavier
     /summary endpoint (full scoring-play list) to find out exactly what happened.
-The interval adapts: 15s while any game is actually in progress, 5 minutes otherwise
-(no point hammering the endpoint on a random Tuesday with nothing live).
+The interval adapts: POLL_SECONDS_LIVE while any game is actually in progress,
+POLL_SECONDS_IDLE otherwise (no point hammering the endpoint on a random Tuesday
+with nothing live).
 
 Ephemeral, in-memory only (not persisted to a db) -- same spirit as app.py's
 /api/live for MLB.
@@ -41,7 +42,10 @@ SCOREBOARD_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/sco
 SUMMARY_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/summary"
 NTFY_URL = "https://ntfy.sh"
 
-POLL_SECONDS_LIVE = 15
+POLL_SECONDS_LIVE = 3  # tightened from 15s at the user's request -- faster detection,
+                       # but ~5x the request volume against an unofficial, rate-limit-
+                       # undocumented API during live windows; revisit if ESPN starts
+                       # throttling/blocking (watch for repeated poll failures in logs).
 POLL_SECONDS_IDLE = 300
 MAX_EVENTS = 100
 
