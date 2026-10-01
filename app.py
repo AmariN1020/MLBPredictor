@@ -24,6 +24,7 @@ import sqlite3
 import threading
 import time
 from math import comb, exp, factorial
+from zoneinfo import ZoneInfo
 
 import pandas as pd
 from flask import Flask, Response, jsonify, render_template_string, request
@@ -135,6 +136,18 @@ def _maybe_start_boot():
         boot_event("launching boot thread")
         threading.Thread(target=BOOT_FN, daemon=True, name="boot").start()
 STATE = {}  # populated by init_state(): model, upcoming, standings, era_cache, season, stats, predictions
+
+
+def todays_date():
+    """"Today" for anything meant to match a specific day's real games (today's picks,
+    live scores, resolving "today" in a chat query) -- MLB's schedule is organized
+    around US Eastern time, not the server's own clock. Render's containers run on UTC,
+    so a plain datetime.date.today() silently rolls over to "tomorrow" every evening
+    from ~8pm ET onward (exactly the window postseason night games are actually being
+    played), which is what was making live scores/today's picks disappear during games.
+    Multi-day windows elsewhere in this file don't need this -- a one-day fuzz there is
+    harmless -- only an exact single-day lookup like this one actually breaks."""
+    return datetime.datetime.now(ZoneInfo("America/New_York")).date()
 
 # Public MLB Stats API team ids -> primary brand color, used for logo tinting and
 # card accents. Logos themselves are pulled client-side from mlbstatic.com's public
@@ -363,7 +376,7 @@ def _with_lineup_status(pred):
 def api_games():
     games = [_with_lineup_status({k: v for k, v in p.items() if k not in ("stats",)})
              for p in STATE["predictions"].values()]
-    return jsonify({"today": datetime.date.today().isoformat(), "games": games,
+    return jsonify({"today": todays_date().isoformat(), "games": games,
                      "updated": STATE.get("last_refresh"),
                      "team_colors": TEAM_COLORS})
 
@@ -429,7 +442,7 @@ def api_team(team_id):
 def api_live():
     """Fetched fresh on every call (not cached in STATE like everything else) -- this
     is specifically for a live-updating scoreboard, so stale data would defeat the point."""
-    today = datetime.date.today().isoformat()
+    today = todays_date().isoformat()
     return jsonify({"date": today, "games": fetch_live_scoreboard(today)})
 
 
@@ -884,7 +897,7 @@ def api_ask():
     query = (body.get("query") or "").strip()
     if not query:
         return jsonify({"error": "empty query"}), 400
-    today = datetime.date.today()
+    today = todays_date()
 
     # LLM parser first (only if a key is configured) -- handles much broader phrasing
     # across both sports; falls back to the regex parser (MLB-only) on any failure so the
