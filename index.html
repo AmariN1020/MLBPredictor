@@ -111,6 +111,8 @@
 
   /* ---------- game cards ---------- */
   .game-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 16px; }
+  .nfl-day-head { font-weight: 800; font-size: .92rem; color: var(--text-2); margin: 22px 0 10px; }
+  .nfl-day-head:first-child { margin-top: 0; }
   .game { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow);
     padding: 16px 18px 14px; cursor: pointer; transition: transform .15s, box-shadow .15s, border-color .15s; }
   .game:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); border-color: var(--accent); }
@@ -267,11 +269,16 @@
         <h1 id="todayTitle">Today's picks</h1>
         <p class="lede">Who is most likely to win each game, based on how the teams have played and who is pitching.</p>
       </div>
-      <div class="datenav">
+      <div class="datenav mlb-only">
         <button id="prevDay" aria-label="Previous day">&#8249;</button>
         <div class="label" id="dateLabel">&ndash;</div>
         <button id="nextDay" aria-label="Next day">&#8250;</button>
         <button class="today-btn" id="todayBtn">Today</button>
+      </div>
+      <div class="datenav nfl-only" id="nflWeekNav" style="display:none">
+        <button id="prevWeek" aria-label="Previous week">&#8249;</button>
+        <div class="label" id="nflWeekLabel">&ndash;</div>
+        <button id="nextWeek" aria-label="Next week">&#8250;</button>
       </div>
     </div>
 
@@ -610,8 +617,23 @@ const FRIENDLY = {
 const friendly = f => FRIENDLY[f.replace(/_diff$/, '')] || f.replace(/_/g, ' ');
 
 async function loadRecord() {
-  const [s, d] = await Promise.all([getJSON('/api/stats'), getJSON('/api/pick_accuracy')]);
+  const [s, d, ps] = await Promise.all([getJSON('/api/stats'), getJSON('/api/pick_accuracy'),
+                                        getJSON('/api/postseason_pick_accuracy')]);
   REC = d || {};
+  const postseasonCard = (ps && ps.available) ? `
+    <div class="section"><div class="section-head"><h2>Postseason picks</h2>
+      <span class="small faint hint">Team OPS sign rule -- separate from the regular-season model above</span></div>
+      <div class="kpis">
+        <div class="kpi"><div class="k">Postseason so far</div>
+          <div class="v good">${pct(ps.accuracy, 0)}</div><div class="d">${ps.correct} of ${ps.total} games</div></div>
+      </div>
+      <div class="tbl-wrap" style="margin-top:12px"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead>
+      <tbody>${ps.games.map(g => `<tr>
+        <td class="muted">${prettyDate(g.date)}</td><td>${g.away_name} <span class="faint">at</span> ${g.home_name}</td>
+        <td style="font-variant-numeric:tabular-nums">${g.away_score}–${g.home_score}</td>
+        <td><b>${g.pick}</b></td>
+        <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('')}</tbody>
+      </table></div></div>` : '';
   const lift = ((s.model_accuracy - s.baseline_accuracy) * 100).toFixed(1);
   const longRun = `<div class="kpi"><div class="k">Long-run accuracy (all games)</div>
       <div class="v">${pct(s.model_accuracy, 1)}</div>
@@ -626,7 +648,7 @@ async function loadRecord() {
 
   if (!d || !d.available) {
     $('recordBody').innerHTML = `<div class="kpis">${longRun}</div>
-      <div class="card empty" style="margin-top:16px">${d && d.reason ? d.reason : 'Recent results are still being calculated.'}</div>`;
+      <div class="card empty" style="margin-top:16px">${d && d.reason ? d.reason : 'Recent results are still being calculated.'}</div>${postseasonCard}`;
     if (d && !d.available) setTimeout(loadRecord, 15000);
     return;
   }
@@ -654,7 +676,8 @@ async function loadRecord() {
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead>
       <tbody id="recRows"></tbody></table></div>
       <p class="small faint" style="margin-top:12px">Picks are re-created with a model trained only on games before ${d.train_cutoff}, so none of these
-      results were used to teach it. Small samples swing a lot from day to day — judge it over weeks, not days.</p></div>`;
+      results were used to teach it. Small samples swing a lot from day to day — judge it over weeks, not days.</p></div>
+    ${postseasonCard}`;
   const draw = f => {
     const rows = games.filter(g => f === 'all' || g.is_top_pick);
     $('recRows').innerHTML = rows.map(g => `<tr class="click" onclick="toggleRec(${g.game_pk})">
@@ -755,13 +778,22 @@ const nflBadge = abbr => `<span style="display:inline-grid;place-items:center;wi
   background:${nflColor(abbr)};color:#fff;font-weight:800;font-size:.7rem;flex-shrink:0;">${abbr}</span>`;
 let NFL_TEAM_COLORS = {};
 
+function formatNflTime(hhmm) {
+  if (!hhmm) return '';
+  const [h, m] = hhmm.split(':').map(Number);
+  if (Number.isNaN(h) || Number.isNaN(m)) return '';
+  const period = h >= 12 ? 'PM' : 'AM';
+  const h12 = ((h + 11) % 12) + 1;
+  return `${h12}:${String(m).padStart(2, '0')} ${period} ET`;
+}
 function nflGameCard(g) {
   const row = (abbr, name, rec, fav, prob) => `<div class="team ${fav ? 'fav' : ''}">${nflBadge(abbr)}
     <div class="info"><div class="nm">${name}</div><div class="meta">${rec || ''}</div></div>
     ${prob === null ? '' : `<div class="pct">${pct(prob)}</div>`}</div>`;
+  const time = formatNflTime(g.gametime);
   if (!g.available) {
     return `<div class="game" onclick="openNflGame('${g.game_id}')">
-      <div class="game-top"><span class="small faint">Week ${g.week} · ${prettyDate(g.date)}</span></div>
+      <div class="game-top"><span class="small faint">${time}</span></div>
       ${row(g.away_team, g.away_name, g.away_record, false, null)}
       ${row(g.home_team, g.home_name, g.home_record, false, null)}
       <div class="waiting">${g.reason}</div></div>`;
@@ -769,7 +801,7 @@ function nflGameCard(g) {
   const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp;
   const conf = confidence(favP);
   return `<div class="game" onclick="openNflGame('${g.game_id}')">
-    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span><span class="small faint">Wk ${g.week}</span></div>
+    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span><span class="small faint">${time}</span></div>
     ${row(g.away_team, g.away_name, g.away_record, !favHome, 1 - hp)}
     <div class="probbar"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(g.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(g.home_team)}"></span></div>
     ${row(g.home_team, g.home_name, g.home_record, favHome, hp)}
@@ -784,7 +816,7 @@ async function openNflGame(gameId) {
   const n = d.n_teams || 32;
   const head = (abbr, name, rec, pctHtml) => `<div class="m-team">${nflBadge(abbr)}<div class="nm">${name}</div>${pctHtml}<div class="rc">${rec || ''}</div></div>`;
   if (!d.available) {
-    $('modal').innerHTML = close + `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}</div>
+    $('modal').innerHTML = close + `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}${d.gametime ? ' · ' + formatNflTime(d.gametime) : ''}</div>
       <div class="m-teams">${head(d.away_team, d.away_name, d.away_record, '')}<div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, '')}</div>
       <div class="m-why">${d.reason}</div>`;
     return;
@@ -798,7 +830,7 @@ async function openNflGame(gameId) {
         home field alone would make <b>${d.home_name}</b> about <b>${pct(hfb)}</b> to win.
         The rest of ${d.favored_team}'s ${pct(favP)} comes from the teams' actual performance so far.</div>` : '';
   $('modal').innerHTML = close +
-    `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}</div>
+    `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}${d.gametime ? ' · ' + formatNflTime(d.gametime) : ''}</div>
      <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
     `<div class="m-teams">${head(d.away_team, d.away_name, d.away_record, `<div class="pc">${pct(1-hp)}</div>`)}
       <div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, `<div class="pc">${pct(hp)}</div>`)}</div>
@@ -819,13 +851,50 @@ function nflFeatCard(g, i) {
   const favHome = g.home_win_prob >= 0.5, abbr = favHome ? g.home_team : g.away_team;
   const name = favHome ? g.home_name : g.away_name, opp = favHome ? g.away_name : g.home_name;
   const favP = favHome ? g.home_win_prob : 1 - g.home_win_prob, conf = confidence(favP);
+  const when = [g.weekday, formatNflTime(g.gametime)].filter(Boolean).join(' · ');
   return `<div class="feat" style="--team:${nflColor(abbr)}" onclick="openNflGame('${g.game_id}')">
     <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i+1}</span>
       <span class="badge ${conf.cls}">${conf.label}</span></div>
-    <div class="pick-line">${nflBadge(abbr)}<div><div class="pick-name">${name}</div><div class="pick-sub">vs ${opp}</div></div>
+    <div class="pick-line">${nflBadge(abbr)}<div><div class="pick-name">${name}</div><div class="pick-sub">vs ${opp}${when ? ' · ' + when : ''}</div></div>
       <div class="big-pct">${pct(favP)}<small>chance to win</small></div></div>
     <div class="why">${g.summary}</div></div>`;
 }
+let NFL_GAMES = [];
+let NFL_WEEK = null;
+function nflWeeks() {
+  return [...new Set(NFL_GAMES.map(g => g.week))].sort((a, b) => a - b);
+}
+function groupNflGamesByDay(games) {
+  const order = ['Thursday', 'Friday', 'Saturday', 'Sunday', 'Monday', 'Tuesday', 'Wednesday'];
+  const byDay = {};
+  games.forEach(g => { const k = g.weekday || 'TBD'; (byDay[k] = byDay[k] || []).push(g); });
+  return Object.keys(byDay).sort((a, b) => order.indexOf(a) - order.indexOf(b)).map(day => ({
+    day,
+    games: byDay[day].slice().sort((a, b) => (a.gametime || '').localeCompare(b.gametime || '')),
+  }));
+}
+function renderNflWeek() {
+  const games = NFL_GAMES.filter(g => g.week === NFL_WEEK);
+  $('gameCount').textContent = games.length ? `· ${games.length} games` : '';
+  const open = games.filter(g => g.available).sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
+  $('featured').innerHTML = open.length ? open.map(nflFeatCard).join('')
+    : `<div class="card empty" style="grid-column:1/-1">No open picks right now — check back closer to game time.</div>`;
+  const groups = groupNflGamesByDay(games);
+  $('gameGrid').innerHTML = groups.length ? groups.map(grp => `
+    <div class="nfl-day-head">${grp.day}${grp.games[0] ? ' · ' + prettyDate(grp.games[0].date) : ''}</div>
+    <div class="game-grid">${grp.games.map(nflGameCard).join('')}</div>`).join('')
+    : `<div class="card empty">No games found for this week.</div>`;
+}
+function shiftNflWeek(delta) {
+  const weeks = nflWeeks();
+  const next = weeks[weeks.indexOf(NFL_WEEK) + delta];
+  if (next === undefined) return;
+  NFL_WEEK = next;
+  $('nflWeekLabel').textContent = 'Week ' + NFL_WEEK;
+  renderNflWeek();
+}
+document.getElementById('prevWeek').addEventListener('click', () => shiftNflWeek(-1));
+document.getElementById('nextWeek').addEventListener('click', () => shiftNflWeek(1));
 async function loadNflGames() {
   const data = await getJSON('/api/nfl/games');
   NFL_TEAM_COLORS = data.team_colors || {};
@@ -835,14 +904,11 @@ async function loadNflGames() {
     return;
   }
   $('todayTitle').textContent = 'This week in the NFL';
-  $('dateLabel').textContent = data.updated ? 'Updated ' + new Date(data.updated).toLocaleDateString() : '';
-  $('gameCount').textContent = data.games.length ? `· ${data.games.length} games` : '';
-  const games = data.games.slice().sort((a, b) => a.week - b.week);
-  const open = games.filter(g => g.available).sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
-  $('featured').innerHTML = open.length ? open.map(nflFeatCard).join('')
-    : `<div class="card empty" style="grid-column:1/-1">No open picks right now — check back closer to game time.</div>`;
-  $('gameGrid').innerHTML = games.length ? games.map(nflGameCard).join('')
-    : `<div class="card empty" style="grid-column:1/-1">No upcoming games found.</div>`;
+  NFL_GAMES = data.games.slice();
+  const weeks = nflWeeks();
+  if (NFL_WEEK === null || !weeks.includes(NFL_WEEK)) NFL_WEEK = weeks[0];
+  $('nflWeekLabel').textContent = NFL_WEEK !== undefined ? 'Week ' + NFL_WEEK : '–';
+  renderNflWeek();
 }
 async function loadNflTeams() {
   const teams = await getJSON('/api/nfl/teams');
@@ -915,6 +981,7 @@ async function loadForSport() {
     $('liveGrid').innerHTML = showSportUnavailable('Live scores');
   }
   document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
+  document.querySelectorAll('.mlb-only').forEach(el => el.style.display = SPORT === 'mlb' ? '' : 'none');
 }
 document.getElementById('sportSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;

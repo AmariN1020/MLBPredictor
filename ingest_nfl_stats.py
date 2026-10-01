@@ -213,13 +213,13 @@ def build_dataset(seasons, db_path):
     completed["home_won"] = (completed["home_score"] > completed["away_score"]).astype(int)
     completed = compute_point_in_time_team_features(completed, team_week_df) if not team_week_df.empty else completed
 
-    keep_cols = ["game_id", "season", "week", "gameday", "home_team", "away_team",
+    keep_cols = ["game_id", "season", "week", "gameday", "weekday", "gametime", "home_team", "away_team",
                  "home_score", "away_score", "home_won", "home_rest", "away_rest",
                  "spread_line", "home_moneyline", "away_moneyline",
                  "win_pct_diff", "pyth_diff", "net_epa_diff", "rest_diff"]
     completed = completed[[c for c in keep_cols if c in completed.columns]]
 
-    upcoming_cols = ["game_id", "season", "week", "gameday", "home_team", "away_team",
+    upcoming_cols = ["game_id", "season", "week", "gameday", "weekday", "gametime", "home_team", "away_team",
                       "home_rest", "away_rest", "spread_line"]
     upcoming = upcoming[[c for c in upcoming_cols if c in upcoming.columns]]
 

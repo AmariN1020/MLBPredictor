@@ -139,6 +139,7 @@ def build_nfl_prediction(g, model, features, team_stats):
     h_stats, a_stats = team_stats.get(home), team_stats.get(away)
     base = {
         "game_id": g["game_id"], "week": int(g["week"]), "date": g["gameday"],
+        "weekday": g.get("weekday"), "gametime": g.get("gametime"),
         "home_team": home, "away_team": away,
         "home_name": NFL_TEAM_NAMES.get(home, home), "away_name": NFL_TEAM_NAMES.get(away, away),
         "home_record": f"{h_stats['wins']}-{h_stats['losses']}" if h_stats else None,
@@ -191,7 +192,7 @@ def init_nfl_state(db_path, season):
     injuries = build_injury_report(season)
 
     today = datetime.date.today().isoformat()
-    window_end = (datetime.date.today() + datetime.timedelta(days=14)).isoformat()
+    window_end = (datetime.date.today() + datetime.timedelta(days=28)).isoformat()
     upcoming = upcoming[(upcoming["season"] == season) & (upcoming["gameday"] >= today) &
                         (upcoming["gameday"] <= window_end)]
 
@@ -228,7 +229,17 @@ def nfl_refresh_loop(db_path, season, interval_hours=24):
 
 
 def start_nfl_background(db_path, season):
-    threading.Thread(target=init_nfl_state, args=(db_path, season), daemon=True).start()
+    def _boot():
+        # One immediate ingest+init at boot, same reasoning as MLB's catch-up ingest --
+        # nfl_refresh_loop below sleeps a full interval_hours before its first run, so
+        # without this a fresh deploy would serve whatever was last baked into the seed
+        # db (stale schedule/injuries/ranks) for up to a day before anything updated.
+        try:
+            build_dataset([season], db_path)
+        except Exception as e:
+            print(f"NFL catch-up ingest failed at boot (using existing data): {e}")
+        init_nfl_state(db_path, season)
+    threading.Thread(target=_boot, daemon=True).start()
     threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
 
 

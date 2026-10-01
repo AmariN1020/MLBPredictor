@@ -131,8 +131,13 @@ def fetch_standings(season, league_ids="103,104"):
 def fetch_live_scoreboard(date):
     """Live score/inning state for every game on a date. Unlike everything else in this
     file (meant to be ingested once into the DB), this is meant to be called fresh on
-    every request -- it's for a live-updating scoreboard, not for training data."""
-    data = _get("/schedule", sportId=1, date=date, hydrate="linescore", gameType="R")
+    every request -- it's for a live-updating scoreboard, not for training data.
+
+    Includes postseason game types alongside regular season -- unlike real_games/training,
+    which must stay regular-season-only, a live scoreboard should show whatever is actually
+    being played today, and in October that's exclusively postseason games."""
+    data = _get("/schedule", sportId=1, date=date, hydrate="linescore",
+                gameType=f"R,{POSTSEASON_GAME_TYPES}")
     games = []
     for d in data.get("dates", []):
         for g in d["games"]:

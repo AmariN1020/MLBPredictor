@@ -386,6 +386,11 @@ def api_pick_accuracy():
     return jsonify(STATE["pick_accuracy"])
 
 
+@app.route("/api/postseason_pick_accuracy")
+def api_postseason_pick_accuracy():
+    return jsonify(STATE.get("postseason_pick_accuracy", {"available": False, "reason": "not computed yet"}))
+
+
 _PITCHER_NAME_CACHE = {}
 
 
@@ -1185,7 +1190,62 @@ def pick_accuracy_loop(db_path, interval_hours=24):
             STATE["pick_accuracy"] = compute_rolling_pick_accuracy(db_path)
         except Exception as e:
             print(f"Pick-accuracy tracking run failed (will retry next cycle): {e}")
+        try:
+            STATE["postseason_pick_accuracy"] = compute_postseason_pick_accuracy(STATE["season"])
+        except Exception as e:
+            print(f"Postseason pick-accuracy tracking run failed (will retry next cycle): {e}")
         time.sleep(interval_hours * 3600)
+
+
+def compute_postseason_pick_accuracy(season):
+    """Grades the postseason OPS-sign-rule (build_postseason_prediction) against every
+    completed postseason game so far this year. The regular-season rolling tracker above
+    (compute_rolling_pick_accuracy) necessarily freezes once the regular season ends --
+    real_games/training has always been regular-season-only by design (see
+    ingest_mlb_stats.POSTSEASON_GAME_TYPES), so it has nothing new to grade in October.
+    This is a separate counter that keeps moving through the playoffs instead.
+
+    OPS is a season-long number that doesn't change game-to-game once the regular season
+    is over, so grading past postseason games just means re-applying the same live OPS
+    values already in STATE["team_offense"] to each game's real matchup and outcome --
+    no need to reconstruct historical OPS."""
+    window_start = f"{season}-09-20"
+    today = datetime.date.today().isoformat()
+    try:
+        completed, _ = fetch_schedule(window_start, today, game_types=POSTSEASON_GAME_TYPES)
+    except Exception as e:
+        return {"available": False, "reason": f"couldn't fetch postseason results ({type(e).__name__})"}
+    if not completed:
+        return {"available": False, "reason": "no completed postseason games yet"}
+
+    team_offense = STATE.get("team_offense", {})
+    name_by_id = {t["team_id"]: t["name"] for t in (_TEAMS or [])}
+    games = []
+    for g in completed:
+        home_off = team_offense.get(g["home_team_id"], {})
+        away_off = team_offense.get(g["away_team_id"], {})
+        home_ops, away_ops = home_off.get("ops"), away_off.get("ops")
+        if home_ops is None or away_ops is None or home_ops == away_ops:
+            continue  # not gradable: missing OPS, or a true tie (no real pick either way)
+        picked_home = home_ops > away_ops
+        pick_id = g["home_team_id"] if picked_home else g["away_team_id"]
+        games.append({
+            "game_pk": g["game_pk"], "date": g["official_date"],
+            "home_name": name_by_id.get(g["home_team_id"], str(g["home_team_id"])),
+            "away_name": name_by_id.get(g["away_team_id"], str(g["away_team_id"])),
+            "home_score": g["home_score"], "away_score": g["away_score"],
+            "pick": name_by_id.get(pick_id, str(pick_id)),
+            "correct": picked_home == bool(g["home_won"]),
+        })
+    if not games:
+        return {"available": False,
+                "reason": "no gradable postseason games yet (need both teams' season OPS and a determined matchup)"}
+    correct_n = sum(1 for g in games if g["correct"])
+    return {
+        "available": True, "games": sorted(games, key=lambda g: g["date"], reverse=True),
+        "correct": correct_n, "total": len(games), "accuracy": correct_n / len(games),
+        "computed_at": datetime.datetime.now().isoformat(),
+    }
 
 
 def init_state(db, season):
@@ -1320,6 +1380,7 @@ def start_background_threads(db, season, daily_ingest=False):
     threading.Thread(target=refresh_predictions_loop, daemon=True).start()
     threading.Thread(target=win_driver_analysis_loop, args=(db,), daemon=True).start()
     STATE["pick_accuracy"] = {"available": False, "reason": "still computing, check back shortly"}
+    STATE["postseason_pick_accuracy"] = {"available": False, "reason": "still computing, check back shortly"}
     threading.Thread(target=pick_accuracy_loop, args=(db,), daemon=True).start()
     if daily_ingest:
         threading.Thread(target=daily_ingest_loop, args=(db, season), daemon=True).start()
@@ -1347,6 +1408,7 @@ def refresh_data(db, season, reason="scheduled"):
         build_dataset([(f"{season}-03-01", (today + datetime.timedelta(days=14)).isoformat(), season)], db)
         init_state(db, season)
         STATE["pick_accuracy"] = compute_rolling_pick_accuracy(db)
+        STATE["postseason_pick_accuracy"] = compute_postseason_pick_accuracy(season)
         STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
         boot_event(f"refresh done ({reason})")
         return True
