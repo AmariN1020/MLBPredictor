@@ -514,6 +514,7 @@ function renderDay(date) {
       : `<div class="card empty" style="grid-column:1/-1">No open picks for this day yet${day.length ? ' — games already underway are hidden, and some starting pitchers may not be announced' : (date > TODAY ? ' (no MLB games scheduled)' : '')}.<br><br>
        <button class="btn" onclick="shiftDay(1)">See ${prettyDate(nextDate)}'s picks &rsaquo;</button></div>`;
 
+  $('gameGrid').classList.add('game-grid');
   if (day.length) {
     const ordered = day.slice().sort((a, b) =>
       (b.available - a.available) || (Math.abs((b.home_win_prob || .5) - .5) - Math.abs((a.home_win_prob || .5) - .5)));
@@ -754,7 +755,13 @@ async function showPlayer(pid) {
 
 /* ---------- LIVE ---------- */
 async function loadLive() {
-  const { date, games } = await getJSON('/api/live');
+  let games;
+  try {
+    ({ games } = await getJSON('/api/live'));
+  } catch (e) {
+    $('liveGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load live scores — will retry automatically.</div>';
+    return;
+  }
   $('liveUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
   if (!games.length) { $('liveGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">No games today.</div>'; return; }
   $('liveGrid').innerHTML = games.map(g => {
@@ -874,6 +881,7 @@ function groupNflGamesByDay(games) {
   }));
 }
 function renderNflWeek() {
+  $('gameGrid').classList.remove('game-grid');
   const games = NFL_GAMES.filter(g => g.week === NFL_WEEK);
   $('gameCount').textContent = games.length ? `· ${games.length} games` : '';
   const open = games.filter(g => g.available).sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
@@ -969,6 +977,7 @@ document.getElementById('injuryPosFilter').addEventListener('click', e => {
 });
 async function loadForSport() {
   if (SPORT === 'mlb') {
+    $('gameGrid').classList.add('game-grid');
     loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
     loadRecord().then(() => renderDay(selected)).catch(() => {});
     if (!teamsLoaded) { teamsLoaded = true; loadTeams(); }
@@ -988,8 +997,12 @@ document.getElementById('sportSwitch').addEventListener('click', e => {
   document.querySelectorAll('#sportSwitch button').forEach(x => x.classList.toggle('on', x === b));
   SPORT = b.dataset.sport;
   teamsLoaded = false; document.getElementById('teamDetail').style.display = 'none';
-  if (SPORT === 'mlb' && location.hash === '#injuries') showPage('today');
   loadForSport();
+  // Re-run the current page's own load logic for the new sport -- it's normally only
+  // triggered by tab navigation (showPage), so without this, switching sport while
+  // already sitting on a page (e.g. Live scores) left that page showing the OTHER
+  // sport's stale content until you clicked away and back.
+  showPage(SPORT === 'mlb' && location.hash === '#injuries' ? 'today' : (location.hash || '#today').slice(1));
 });
 /* ==================== boot ==================== */
 showPage((location.hash || '#today').slice(1));
