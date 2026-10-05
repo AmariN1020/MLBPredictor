@@ -1106,9 +1106,9 @@ async function loadNflRecord() {
 
   $('recordBody').innerHTML = `
     <div class="kpis">
-      <div class="kpi"><div class="k">Top ${d.top_n} picks each week · ${d.season} so far</div>
+      <div class="kpi"><div class="k">Top ${d.top_n} picks each week · since ${prettyDate(d.start_date)}</div>
         <div class="v good">${pct(d.top_accuracy, 0)}</div><div class="d">${d.top_correct} of ${d.top_total} picks won</div></div>
-      <div class="kpi"><div class="k">All games · ${d.season} so far</div>
+      <div class="kpi"><div class="k">All games · since ${prettyDate(d.start_date)}</div>
         <div class="v">${pct(d.overall_accuracy, 0)}</div><div class="d">${d.overall_correct} of ${d.overall_total} games</div></div>
       ${d.vegas_accuracy != null ? `<div class="kpi"><div class="k">Just picking the Vegas favorite · same games</div>
         <div class="v">${pct(d.vegas_accuracy, 0)}</div><div class="d">${d.vegas_correct} of ${d.vegas_total} games</div></div>` : ''}
@@ -1121,8 +1121,9 @@ async function loadNflRecord() {
       <div class="seg" id="nflRecSeg"><button data-f="top" class="on">Top picks</button><button data-f="all">All games</button></div></div>
       <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Week</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead>
       <tbody id="nflRecRows"></tbody></table></div>
-      <p class="small faint" style="margin-top:12px">Picks are re-created with a model trained only on games before the ${d.season} season, so none of these
-      results were used to teach it. Small samples swing a lot from week to week — judge it over the season, not a single weekend.</p></div>`;
+      <p class="small faint" style="margin-top:12px">Only games from ${prettyDate(d.start_date, true)} onward count — the picks that were live on the site before kickoff.
+      Each pick comes from a model trained only on games before the ${d.season} season, so none of these results were used to teach it.
+      Small samples swing a lot from week to week — judge it over the season, not a single weekend.</p></div>`;
   const draw = f => {
     const rows = d.games.filter(g => f === 'all' || g.is_top_pick);
     $('nflRecRows').innerHTML = rows.map(g => `<tr>

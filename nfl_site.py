@@ -30,6 +30,10 @@ from nfl_pick_accuracy_tracker import compute_season_pick_accuracy
 
 NFL_STATE = {"ready": False}
 
+# First game day whose picks were published live before kickoff -- the track record only
+# counts games from here on, not weeks reconstructed after the fact.
+NFL_TRACK_START_DATE = "2026-10-01"
+
 INJURY_POSITIONS = ["QB", "RB", "WR", "TE"]
 INJURY_STATUS_ORDER = {"Out": 0, "Doubtful": 1, "Questionable": 2, "": 3}
 
@@ -369,7 +373,8 @@ def init_nfl_state(db_path, season):
              for t in sorted(NFL_TEAM_NAMES)]
 
     try:
-        pick_accuracy = compute_season_pick_accuracy(db_path, season, stats["features"], NFL_TEAM_NAMES)
+        pick_accuracy = compute_season_pick_accuracy(db_path, season, stats["features"], NFL_TEAM_NAMES,
+                                                       start_date=NFL_TRACK_START_DATE)
     except Exception as e:
         print(f"NFL pick-accuracy tracking failed (track record will show unavailable): {e}")
         pick_accuracy = {"available": False, "reason": "Track record couldn't be calculated right now."}

@@ -26,12 +26,17 @@ from sklearn.preprocessing import StandardScaler
 from train_on_nfl_data import load_and_clean
 
 
-def compute_season_pick_accuracy(db_path, season, features, team_names, top_n=3):
+def compute_season_pick_accuracy(db_path, season, features, team_names, top_n=3, start_date=None):
+    """start_date (YYYY-MM-DD): only count games on/after it -- the date the site began
+    publishing these picks live, so the record only covers picks made before kickoff,
+    not weeks reconstructed after the fact."""
     df = load_and_clean(db_path)
     train_df = df[df["season"] < season]
     test_df = df[df["season"] == season].copy()
+    if start_date:
+        test_df = test_df[test_df["gameday"] >= start_date].copy()
     if train_df.empty or test_df.empty:
-        return {"available": False, "reason": "No graded games yet this season."}
+        return {"available": False, "reason": "No graded games yet -- the first picks are still waiting on results."}
 
     pipe = make_pipeline(StandardScaler(), LogisticRegression(max_iter=1000))
     grid = GridSearchCV(pipe, {"logisticregression__C": [0.01, 0.1, 1.0, 10.0]},
@@ -82,7 +87,8 @@ def compute_season_pick_accuracy(db_path, season, features, team_names, top_n=3)
     vegas = test_df["vegas_correct"].dropna()
     vegas_same = test_df[test_df["vegas_correct"].notna()]
     return {
-        "available": True, "season": int(season), "games": games, "by_week": by_week,
+        "available": True, "season": int(season), "start_date": start_date,
+        "games": games, "by_week": by_week,
         "top_n": top_n, "features": features,
         "top_correct": int(top_all["correct"].sum()), "top_total": int(len(top_all)),
         "top_accuracy": float(top_all["correct"].mean()) if len(top_all) else None,
