@@ -26,6 +26,7 @@ from train_on_nfl_data import evaluate
 import nfl_props
 import nfl_live_scores
 import nfl_sidebar
+from nfl_pick_accuracy_tracker import compute_season_pick_accuracy
 
 NFL_STATE = {"ready": False}
 
@@ -367,6 +368,13 @@ def init_nfl_state(db_path, season):
     teams = [{"abbr": t, "name": NFL_TEAM_NAMES.get(t, t), "record": records.get(t, {"wins": 0, "losses": 0})}
              for t in sorted(NFL_TEAM_NAMES)]
 
+    try:
+        pick_accuracy = compute_season_pick_accuracy(db_path, season, stats["features"], NFL_TEAM_NAMES)
+    except Exception as e:
+        print(f"NFL pick-accuracy tracking failed (track record will show unavailable): {e}")
+        pick_accuracy = {"available": False, "reason": "Track record couldn't be calculated right now."}
+
+    NFL_STATE["pick_accuracy"] = pick_accuracy
     NFL_STATE["model_stats"] = stats
     NFL_STATE["predictions"] = predictions
     NFL_STATE["teams"] = teams
@@ -618,8 +626,13 @@ def register_nfl_routes(app):
 
     @app.route("/api/nfl/pick_accuracy")
     def nfl_pick_accuracy():
-        return jsonify({"available": False,
-                        "reason": "Track record for NFL isn't built yet -- coming in a follow-up."})
+        if not NFL_STATE.get("ready"):
+            return jsonify({"available": False, "reason": "NFL data is still loading."})
+        record = NFL_STATE.get("pick_accuracy") or {"available": False, "reason": "Still calculating."}
+        stats = NFL_STATE.get("model_stats") or {}
+        return jsonify({**record, "long_run_accuracy": stats.get("model_accuracy"),
+                         "long_run_games": stats.get("n_games"),
+                         "long_run_range": stats.get("season_range")})
 
     @app.route("/api/nfl/live")
     def nfl_live():

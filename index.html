@@ -1079,6 +1079,64 @@ document.getElementById('injuryPosFilter').addEventListener('click', e => {
   document.querySelectorAll('#injuryPosFilter .chip').forEach(x => x.classList.toggle('on', x === b));
   renderNflInjuries(b.dataset.pos);
 });
+async function loadNflRecord() {
+  const d = await getJSON('/api/nfl/pick_accuracy');
+  if (!d || !d.available) {
+    $('howBody').innerHTML = '';
+    $('recordBody').innerHTML = `<div class="card empty">${d && d.reason ? d.reason : 'The track record is still being calculated.'}</div>`;
+    if (d && d.reason && /loading|calculating/i.test(d.reason)) setTimeout(() => { if (SPORT === 'nfl') loadNflRecord(); }, 15000);
+    return;
+  }
+  const longRun = d.long_run_accuracy != null ? `<div class="kpi"><div class="k">Long-run accuracy (all games)</div>
+      <div class="v">${pct(d.long_run_accuracy, 1)}</div>
+      <div class="d">across ${d.long_run_games.toLocaleString()} real games (${d.long_run_range[0]}–${d.long_run_range[1]})</div></div>` : '';
+  $('howBody').innerHTML = `<p>For every game, the model looks at each team's point differential so far this season and whether either team's
+    starting quarterback is missing. It was trained on real NFL games from before ${d.season} and only ever uses information known
+    <i>before</i> each game.</p>
+    <p style="margin-top:10px"><b>Early weeks are the hardest.</b> With only 1–3 games of history per team, picks are shakier — in past seasons
+    the point-differential pick landed around 55% in weeks 2–4, rising to the mid-60s by midseason. Week 1 can't be picked at all
+    (no history yet). The all-games number will climb as the season fills in.</p>
+    <p style="margin-top:10px">One honest caveat: "starting QB missing" here comes from who actually played, where a live pick only knows the
+    injury report, so a late scratch flatters those games slightly.</p>`;
+
+  const byWeek = d.by_week.map(w => `<div class="day"><div class="dl">Wk ${w.week}</div>
+      <div class="dots">${d.games.filter(g => g.week === w.week && g.is_top_pick).sort((a, b) => b.pick_prob - a.pick_prob)
+        .map(g => `<span class="dot ${g.correct ? 'h' : 'm'}" title="${g.pick}"></span>`).join('')}</div>
+      <div class="dr">${w.top_correct}/${w.top_total}</div></div>`).join('');
+
+  $('recordBody').innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><div class="k">Top ${d.top_n} picks each week · ${d.season} so far</div>
+        <div class="v good">${pct(d.top_accuracy, 0)}</div><div class="d">${d.top_correct} of ${d.top_total} picks won</div></div>
+      <div class="kpi"><div class="k">All games · ${d.season} so far</div>
+        <div class="v">${pct(d.overall_accuracy, 0)}</div><div class="d">${d.overall_correct} of ${d.overall_total} games</div></div>
+      ${d.vegas_accuracy != null ? `<div class="kpi"><div class="k">Just picking the Vegas favorite · same games</div>
+        <div class="v">${pct(d.vegas_accuracy, 0)}</div><div class="d">${d.vegas_correct} of ${d.vegas_total} games</div></div>` : ''}
+      ${longRun}
+    </div>
+    <div class="section"><div class="section-head"><h2>Week by week</h2>
+      <span class="small faint"><span class="dot h" style="display:inline-block"></span> won &nbsp; <span class="dot m" style="display:inline-block"></span> lost &nbsp; (top picks)</span></div>
+      <div class="daystrip">${byWeek}</div></div>
+    <div class="section"><div class="section-head"><h2>Every game</h2>
+      <div class="seg" id="nflRecSeg"><button data-f="top" class="on">Top picks</button><button data-f="all">All games</button></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Week</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead>
+      <tbody id="nflRecRows"></tbody></table></div>
+      <p class="small faint" style="margin-top:12px">Picks are re-created with a model trained only on games before the ${d.season} season, so none of these
+      results were used to teach it. Small samples swing a lot from week to week — judge it over the season, not a single weekend.</p></div>`;
+  const draw = f => {
+    const rows = d.games.filter(g => f === 'all' || g.is_top_pick);
+    $('nflRecRows').innerHTML = rows.map(g => `<tr>
+      <td class="muted">Wk ${g.week}</td><td>${g.away_name} <span class="faint">at</span> ${g.home_name}</td>
+      <td style="font-variant-numeric:tabular-nums">${g.away_score}–${g.home_score}</td>
+      <td><b>${g.pick}</b> <span class="faint">${pct(g.pick_prob)}</span></td>
+      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('');
+  };
+  draw('top');
+  $('nflRecSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll('#nflRecSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.f);
+  });
+}
 function nflLiveGameCard(g) {
   const live = g.state === 'in', fin = g.state === 'post';
   const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${g.detail || ''}</span>`
@@ -1131,8 +1189,7 @@ async function loadForSport() {
   } else {
     $('todayTitle').textContent = 'Loading…';
     loadNflGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
-    $('recordBody').innerHTML = showSportUnavailable('Track record');
-    $('howBody').innerHTML = '';
+    loadNflRecord().catch(() => { $('recordBody').innerHTML = '<div class="card empty">Couldn’t load the track record — please refresh.</div>'; });
     if (!NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
     if (!NFL_LOADED.sidebar) { NFL_LOADED.sidebar = true; loadNflSidebar(); }
   }
