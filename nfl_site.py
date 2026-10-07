@@ -12,6 +12,7 @@ honest "not available yet" rather than a half-built number, and are the natural 
 of work (an nfl_pick_accuracy_tracker.py mirroring the MLB one, and live score polling).
 """
 import datetime
+import math
 import sqlite3
 import threading
 import time
@@ -26,6 +27,7 @@ from train_on_nfl_data import evaluate
 import nfl_props
 import nfl_live_scores
 import nfl_sidebar
+import nfl_prop_lines
 from nfl_pick_accuracy_tracker import compute_season_pick_accuracy
 
 NFL_STATE = {"ready": False}
@@ -394,6 +396,10 @@ def init_nfl_state(db_path, season):
     NFL_STATE["ready"] = True
     print(f"NFL ready: {len(predictions)} upcoming games, {stats['n_games']} games trained on, "
           f"features {stats['features']}, accuracy {stats['model_accuracy']:.1%}")
+    try:
+        build_prop_board()
+    except Exception as e:
+        print(f"NFL prop board build failed (continuing without it): {e}")
 
 
 def nfl_refresh_loop(db_path, season, interval_hours=24):
@@ -422,6 +428,7 @@ def start_nfl_background(db_path, season):
     threading.Thread(target=nfl_refresh_loop, args=(db_path, season), daemon=True).start()
     threading.Thread(target=gameday_digest_loop, daemon=True).start()
     nfl_live_scores.start_live_score_polling()
+    nfl_prop_lines.start_prop_refresh(on_update=build_prop_board)
 
 
 def team_upcoming_opponents():
@@ -441,6 +448,76 @@ def find_player_team(db_path, player_name, season):
         "ORDER BY week DESC LIMIT 1", (season, player_name)).fetchone()
     conn.close()
     return row[0] if row else None
+
+
+def build_prop_board():
+    """Joins every sportsbook prop line (nfl_prop_lines) with OUR projection for the same
+    player/stat/opponent. A line only gets a projection if the game hasn't started, the
+    player resolves to someone with 3+ games this season, and the matchup the schedule says
+    he's in is the same game the line is for (checked by team names, so a name collision or a
+    stale "next opponent" can never attach a projection to the wrong game)."""
+    if not NFL_STATE.get("ready"):
+        return
+    lines = nfl_prop_lines.get_lines()
+    if not lines:
+        NFL_STATE["prop_board"] = []
+        return
+    db_path, season = NFL_STATE["db_path"], NFL_STATE["season"]
+    opponents = team_upcoming_opponents()
+    df = nfl_props.load_player_games(db_path, season)
+    allowed_cache = {}
+    board = []
+    for l in lines:
+        stat = l["stat_type"]
+        entry = {**l, "label": nfl_props.STAT_LABELS[stat]}
+        resolved = nfl_props.resolve_player(db_path, l["player"], season, stat, df=df)
+        if resolved:
+            full, team = resolved
+            opp = (opponents.get(team) or (None,))[0]
+            entry.update(our_name=full, team=team, opponent=opp)
+            same_game = (opp and NFL_TEAM_NAMES.get(team, team) in l["game"]
+                         and NFL_TEAM_NAMES.get(opp, opp) in l["game"])
+            if same_game and l["game_state"] == "pre":
+                threshold = l["line"] if nfl_props.STAT_FAMILY[stat] == "yardage" else math.floor(l["line"]) + 1
+                r = nfl_props.project_from_df(df, full, stat, threshold, opp, allowed_cache)
+                if r:
+                    proj = float(r["matchup_adjusted_avg"])
+                    # When our number is wildly off the book's, the book usually knows something we
+                    # don't (a role change, an injury, a hot start that's mostly noise) -- flag those
+                    # instead of letting them rank as the "biggest edges".
+                    # Ratio-based so it's symmetric: we can exceed a line by any amount but can't go
+                    # below zero, so an absolute-gap rule flagged "we're higher" far more often.
+                    big_gap = proj > 1.5 * l["line"] or proj < l["line"] / 1.5
+                    entry.update(projection=proj, season_avg=float(r["season_avg"]),
+                                 prob_over=float(r["probability"]), games_played=int(r["games_played"]),
+                                 big_gap=bool(big_gap))
+        board.append(entry)
+    NFL_STATE["prop_board"] = board
+    print(f"NFL prop board: {len(board)} lines, {sum(1 for e in board if 'prob_over' in e)} with a projection")
+
+
+def book_line_note(full_name, stat_type):
+    """' · DraftKings line 92.5 (we give 47% to go over)' for a player/stat if the book has one."""
+    for e in NFL_STATE.get("prop_board") or []:
+        if e.get("our_name") == full_name and e["stat_type"] == stat_type and e["game_state"] == "pre":
+            note = f" · DraftKings line {e['line']:g}"
+            if "prob_over" in e:
+                note += f" (we give {e['prob_over']:.0%} to go over)"
+            return note
+    return ""
+
+
+def _lean_key(e):
+    """Sort key: believable leans first (strongest first), big-gap-vs-the-book lines after."""
+    return (bool(e.get("big_gap")), -abs(e["prob_over"] - 0.5))
+
+
+def game_props(pred, limit=10):
+    """Comparable props (book line + our projection) for one game, strongest lean first."""
+    teams = {pred["home_team"], pred["away_team"]}
+    rows = [e for e in NFL_STATE.get("prop_board") or []
+            if "prob_over" in e and e.get("team") in teams and e.get("opponent") in teams]
+    return sorted(rows, key=_lean_key)[:limit]
 
 
 def build_nfl_picks_response(mode, count, target_date):
@@ -485,7 +562,8 @@ def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
             return {"picks": [], "message": f"Not enough games played yet this season for {full_name}."}
         return {"picks": [{"player": result["player"], "team": result["team"],
                             "detail": f"vs {opp} · season avg {result['season_avg']}, "
-                                      f"matchup-adjusted {result['matchup_adjusted_avg']}",
+                                      f"matchup-adjusted {result['matchup_adjusted_avg']}"
+                                      f"{book_line_note(result['player'], stat_type)}",
                             "probability": result["probability"]}],
                 "message": f"Best chance for {threshold}+ {label}."}
 
@@ -509,7 +587,8 @@ def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
         if result:
             candidates.append({"player": result["player"], "team": result["team"],
                                 "detail": f"vs {opp} · season avg {result['season_avg']}, "
-                                          f"matchup-adjusted {result['matchup_adjusted_avg']}",
+                                          f"matchup-adjusted {result['matchup_adjusted_avg']}"
+                                          f"{book_line_note(result['player'], stat_type)}",
                                 "probability": result["probability"]})
     if not candidates:
         return {"picks": [], "message": f"No {pos_group} players had enough games to project {label} yet."}
@@ -544,6 +623,7 @@ def register_nfl_routes(app):
             **pred, "n_teams": n_teams,
             "home_stats": h, "away_stats": a,
             "home_field_baseline": NFL_STATE.get("home_field_baseline"),
+            "props": game_props(pred),
         })
 
     @app.route("/api/nfl/teams")
@@ -626,6 +706,19 @@ def register_nfl_routes(app):
             return jsonify({"error": "not ready"}), 503
         sent = send_gameday_injury_digest()
         return jsonify({"sent": sent})
+
+    @app.route("/api/nfl/props")
+    def nfl_props_route():
+        if not NFL_STATE.get("ready"):
+            return jsonify({"available": False, "reason": "NFL data is still loading.", "props": []})
+        status = nfl_prop_lines.get_status()
+        board = NFL_STATE.get("prop_board") or []
+        comparable = sorted([e for e in board if "prob_over" in e], key=_lean_key)
+        if not board:
+            return jsonify({"available": False, "props": [], **status,
+                            "reason": "No player props are posted yet. Sportsbooks usually put them up a few days before "
+                                      "kickoff -- this page checks every hour and fills in on its own."})
+        return jsonify({"available": True, "props": comparable, "total_lines": len(board), **status})
 
     @app.route("/api/nfl/sidebar")
     def nfl_sidebar_route():

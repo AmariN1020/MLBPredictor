@@ -278,6 +278,7 @@
       <button class="tab" data-page="teams">Teams</button>
       <button class="tab" data-page="live">Live scores</button>
       <button class="tab nfl-only" data-page="injuries" style="display:none">Injuries</button>
+      <button class="tab nfl-only" data-page="props" style="display:none">Props</button>
     </nav>
     <button class="icon-btn" id="themeBtn" title="Switch light / dark" aria-label="Switch light or dark mode">&#9680;</button>
   </div>
@@ -382,6 +383,23 @@
     </div>
     <div id="injuryBody" style="margin-top:14px"><div class="skeleton"></div></div>
   </section>
+
+  <!-- ================= NFL PROPS ================= -->
+  <section class="page" id="page-props">
+    <div class="page-head"><div><h1>Player props</h1>
+      <p class="lede">DraftKings' lines for this week's games next to what our model projects. <span id="propsUpdated" class="faint"></span></p></div></div>
+    <div class="chips" id="propsFilter">
+      <button class="chip on" data-grp="ALL">All</button>
+      <button class="chip" data-grp="passing">Passing</button>
+      <button class="chip" data-grp="rushing">Rushing</button>
+      <button class="chip" data-grp="receiving">Receiving</button>
+    </div>
+    <div id="propsBody" style="margin-top:14px"><div class="skeleton"></div></div>
+    <p class="small faint" style="margin-top:12px">Lines are the book's main over/under for each player (we only get the line, not the price, so this can't say a bet is
+      "+EV"). "Lean" is just our model's view of that line &mdash; the book's number already reflects the market, so treat it as a second opinion, not a pick.
+      Our rushing/receiving yardage numbers tend to run higher than the book's (players who record no stat in a game have no row, so those zero-yard games drop out of the averages) &mdash; weigh Under leans a bit more than Over leans. Players with fewer than 3 games this season are skipped, and a &#9888; marks lines where our number is far from the book's &mdash; usually the book
+      knows about a role change or injury we don't. Props are picked up automatically each week as books post them.</p>
+  </section>
 </main>
 
 <aside class="sidebar nfl-only" id="nflSidebar" style="display:none">
@@ -466,6 +484,7 @@ function showPage(name) {
     livePoll = setInterval(loadFn, 20000);
   } else if (livePoll) { clearInterval(livePoll); livePoll = null; }
   if (name === 'injuries' && SPORT === 'nfl' && !NFL_LOADED.injuries) { NFL_LOADED.injuries = true; loadNflInjuries(); }
+  if (name === 'props' && SPORT === 'nfl') loadNflProps();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showPage(b.dataset.page); });
 
@@ -905,6 +924,13 @@ async function openNflGame(gameId) {
     }
   }
   const injuryWatch = injuryLines.length ? `<div class="m-why">${injuryLines.join('<br>')}</div>` : '';
+  const propLines = (d.props || []).filter(p => !p.big_gap).slice(0, 6).map(p => {
+    const l = propLean(p);
+    return `<b>${p.our_name || p.player}</b> — ${p.label}: book ${p.line} · we project ${p.projection} · ${l.text}`;
+  });
+  const propsSection = propLines.length
+    ? `<div class="m-why"><b>Player props</b> <span class="faint small">(DraftKings line vs. our projection)</span><br>${propLines.join('<br>')}
+       <br><a href="#" class="small" onclick="closeModal();showPage('props');return false;">See all props &rsaquo;</a></div>` : '';
   $('modal').innerHTML = close +
     `<div class="small faint">Week ${d.week} · ${prettyDate(d.date, true)}${d.gametime ? ' · ' + formatNflTime(d.gametime) : ''}</div>
      <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
@@ -914,6 +940,7 @@ async function openNflGame(gameId) {
      <div class="m-why"><b>${d.favored_team}</b> is favored. ${d.summary}</div>
      ${hfbLine}
      ${injuryWatch}
+     ${propsSection}
      <table class="cmp"><tr><td></td><td>${d.away_name}</td><td>${d.home_name}</td></tr>
        ${row('Record', d.away_record || '–', d.home_record || '–')}
        ${row('Win % rank (of ' + n + ')', as.win_pct_rank ? ordinal(as.win_pct_rank) : '–', hs.win_pct_rank ? ordinal(hs.win_pct_rank) : '–')}
@@ -1138,6 +1165,45 @@ async function loadNflRecord() {
     document.querySelectorAll('#nflRecSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.f);
   });
 }
+const PROP_GROUPS = {
+  passing: ['passing_yards', 'passing_tds', 'passing_interceptions'],
+  rushing: ['rushing_yards', 'rushing_tds'],
+  receiving: ['receiving_yards', 'receptions', 'receiving_tds'],
+};
+let NFL_PROPS = [];
+function propLean(p) {
+  const over = p.prob_over >= 0.5;
+  return { text: (over ? 'Over ' : 'Under ') + pct(over ? p.prob_over : 1 - p.prob_over, 0), over };
+}
+function renderNflProps(grp) {
+  const rows = (grp === 'ALL' ? NFL_PROPS : NFL_PROPS.filter(p => PROP_GROUPS[grp].includes(p.stat_type))).slice(0, 100);
+  if (!rows.length) { $('propsBody').innerHTML = '<div class="card empty">No props in this category yet.</div>'; return; }
+  $('propsBody').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Stat</th><th>Book line</th>
+    <th>We project</th><th>Lean</th></tr></thead><tbody>${rows.map(p => {
+      const l = propLean(p);
+      const cls = p.big_gap ? 'c-toss' : (l.over ? 'b-hit' : 'c-lean');
+      return `<tr><td><b>${p.our_name || p.player}</b><div class="small faint">${p.team} vs ${p.opponent} · ${p.kickoff || ''}</div></td>
+        <td>${p.label}</td><td style="font-variant-numeric:tabular-nums">${p.line}</td>
+        <td style="font-variant-numeric:tabular-nums">${p.projection}<div class="small faint">${p.season_avg} avg · ${p.games_played} gms</div></td>
+        <td><span class="badge ${cls}">${l.text}</span>${p.big_gap ? ' <span title="Our number is far from the book line, so the book likely knows something we do not (role change, injury).">&#9888;</span>' : ''}</td></tr>`;
+    }).join('')}</tbody></table></div>`;
+}
+async function loadNflProps() {
+  const d = await getJSON('/api/nfl/props');
+  if (!d.available) {
+    $('propsUpdated').textContent = '';
+    $('propsBody').innerHTML = `<div class="card empty">${d.reason || 'No props available yet.'}</div>`;
+    return;
+  }
+  NFL_PROPS = d.props || [];
+  $('propsUpdated').textContent = `Lines updated ${timeAgo(d.updated)} · ${d.games_with_props} of ${d.games_total} games have props posted.`;
+  renderNflProps(document.querySelector('#propsFilter .chip.on')?.dataset.grp || 'ALL');
+}
+document.getElementById('propsFilter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#propsFilter .chip').forEach(x => x.classList.toggle('on', x === b));
+  renderNflProps(b.dataset.grp);
+});
 function nflLiveGameCard(g) {
   const live = g.state === 'in', fin = g.state === 'post';
   const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${g.detail || ''}</span>`
@@ -1207,7 +1273,7 @@ document.getElementById('sportSwitch').addEventListener('click', e => {
   // triggered by tab navigation (showPage), so without this, switching sport while
   // already sitting on a page (e.g. Live scores) left that page showing the OTHER
   // sport's stale content until you clicked away and back.
-  showPage(SPORT === 'mlb' && location.hash === '#injuries' ? 'today' : (location.hash || '#today').slice(1));
+  showPage(SPORT === 'mlb' && ['#injuries', '#props'].includes(location.hash) ? 'today' : (location.hash || '#today').slice(1));
 });
 /* ==================== boot ==================== */
 showPage((location.hash || '#today').slice(1));

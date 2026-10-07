@@ -61,6 +61,21 @@ POSITION_GROUP_MEMBERS = {"QB": {"QB"}, "RB": {"RB"}, "REC": {"WR", "TE"}}
 
 DEFENSE_WEIGHT = 0.35  # same dampening philosophy/magnitude as MLB's PITCHER_WEIGHT
 
+# --- small-sample honesty -------------------------------------------------------------
+# Three or four games say very little about how much a player's yardage swings. Using only
+# a player's own spread made 3-game samples look absurdly steady (a receiver with 54/66/53
+# yards "had" a ~10% spread) and pushed probabilities to 0% / 100%. So the spread blends the
+# player's own games with the TYPICAL spread, as if he'd also played PRIOR_GAMES average games.
+# Typical spread = median std/mean per player-season (8+ games) over 2006-2026:
+YARDAGE_CV = {"passing_yards": 0.32, "rushing_yards": 0.70, "receiving_yards": 0.73}
+PRIOR_GAMES = 4
+MIN_YARDAGE_STD = 8.0
+# Rare-event counts (TDs, interceptions) get their rate pulled toward the league rate the same
+# way -- 0 interceptions in 4 games doesn't make the true chance of one 0%. Receptions are
+# usage-driven (a WR1's rate is real), so they're left alone.
+COUNT_PRIOR_GAMES = {"passing_tds": 3, "passing_interceptions": 3, "rushing_tds": 3,
+                     "receiving_tds": 3, "receptions": 0}
+
 
 def _normal_sf(x, mean, std):
     """P(X >= x) for X ~ Normal(mean, std) -- survival function via the error function,
@@ -93,28 +108,38 @@ def load_player_games(db_path, season, upto_week=None):
     return df
 
 
-def resolve_player(db_path, name, season, stat_type):
-    """Turns whatever the user typed ("Gibbs", "jahmyr gibbs", "J. Gibbs") into one real
-    player in this season's data: (full display name, most recent team), or None.
-    An exact full-name match wins outright; otherwise every typed word must be the start
-    of some word in a player's name. If that still matches several players (e.g. "Williams"),
-    the one with the most of THIS stat this season wins -- someone asking about passing
-    yards means the quarterback, rushing yards means the back who actually runs."""
-    cleaned = " ".join(name.replace(".", " ").lower().split())
+NAME_SUFFIXES = {"jr", "sr", "ii", "iii", "iv", "v"}
+
+
+def _norm_name(s):
+    return " ".join(s.replace(".", " ").lower().split())
+
+
+def resolve_player(db_path, name, season, stat_type, df=None):
+    """Turns whatever the user typed ("Gibbs", "jahmyr gibbs", "J. Gibbs") -- or a sportsbook's
+    spelling ("Patrick Mahomes II") -- into one real player in this season's data:
+    (full display name, most recent team), or None.
+    An exact full-name match wins outright; otherwise every typed word (ignoring Jr./II/etc.)
+    must be the start of some word in a player's name. If that still matches several players
+    (e.g. "Williams"), the one with the most of THIS stat this season wins -- someone asking
+    about passing yards means the quarterback, rushing yards means the back who actually runs.
+    Pass df to reuse an already-loaded player_games table instead of re-reading the db."""
+    cleaned = _norm_name(name)
     if not cleaned:
         return None
-    df = load_player_games(db_path, season)
+    if df is None:
+        df = load_player_games(db_path, season)
     if df.empty:
         return None
     names = df["player_display_name"].dropna().unique()
 
-    exact = [n for n in names if n.lower() == cleaned]
+    exact = [n for n in names if _norm_name(n) == cleaned]
     if exact:
         matches = exact
     else:
-        tokens = cleaned.split()
+        tokens = [t for t in cleaned.split() if t not in NAME_SUFFIXES] or cleaned.split()
         matches = [n for n in names
-                   if all(any(w.startswith(t) for w in n.lower().replace(".", " ").split()) for t in tokens)]
+                   if all(any(w.startswith(t) for w in _norm_name(n).split()) for t in tokens)]
     if not matches:
         return None
 
@@ -153,20 +178,43 @@ def project_player_stat(db_path, player_name, stat_type, threshold, season, oppo
     mid-week opponent change can never silently reuse a stale matchup.
     Returns None if we don't have enough data (fewer than 3 games this season) rather than
     guessing from a tiny sample, same guard the MLB props use."""
+    df = load_player_games(db_path, season, upto_week)
+    return project_from_df(df, player_name, stat_type, threshold, opponent_team)
+
+
+def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowed_cache=None):
+    """Same projection as project_player_stat, but on an already-loaded player_games table
+    (and an optional dict to reuse the per-position defense-allowed rates) -- lets hundreds
+    of sportsbook lines be scored in one pass instead of re-reading the db for each one."""
     family = STAT_FAMILY[stat_type]
     pos_group = STAT_POSITION_GROUP[stat_type]
     members = POSITION_GROUP_MEMBERS[pos_group]
 
-    df = load_player_games(db_path, season, upto_week)
     player_rows = df[df["player_display_name"].str.lower() == player_name.lower()]
     if len(player_rows) < 3:
         return None
 
     values = player_rows[stat_type].astype(float)
-    player_mean, player_std = values.mean(), values.std(ddof=0) or 0.0
+    n = len(values)
+    player_mean, own_std = values.mean(), values.std(ddof=0) or 0.0
 
     league_avg = df[df["position"].isin(members)][stat_type].astype(float).mean()
-    allowed = compute_defense_allowed_rates(df, {pos_group: members}).get((opponent_team, pos_group), {})
+    if family == "yardage":
+        typical = YARDAGE_CV[stat_type] * player_mean
+        player_std = max(MIN_YARDAGE_STD,
+                         math.sqrt((n * own_std ** 2 + PRIOR_GAMES * typical ** 2) / (n + PRIOR_GAMES)))
+    else:
+        player_std = own_std
+        prior = COUNT_PRIOR_GAMES.get(stat_type, 0)
+        if prior and league_avg == league_avg:  # league_avg is NaN-safe check
+            player_mean = (values.sum() + prior * league_avg) / (n + prior)
+    if allowed_cache is not None and pos_group in allowed_cache:
+        all_allowed = allowed_cache[pos_group]
+    else:
+        all_allowed = compute_defense_allowed_rates(df, {pos_group: members})
+        if allowed_cache is not None:
+            allowed_cache[pos_group] = all_allowed
+    allowed = all_allowed.get((opponent_team, pos_group), {})
     opp_allowed = allowed.get(stat_type)
 
     if opp_allowed is not None and league_avg:
