@@ -473,13 +473,16 @@ def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
     label = nfl_props.STAT_LABELS.get(stat_type, stat_type)
 
     if player_name:
-        team = find_player_team(db_path, player_name, season)
-        if not team or team not in opponents:
-            return {"picks": [], "message": f"Couldn't find an upcoming game for {player_name}."}
+        resolved = nfl_props.resolve_player(db_path, player_name, season, stat_type)
+        if not resolved:
+            return {"picks": [], "message": f"Couldn't find a player matching \"{player_name}\" in this season's NFL data."}
+        full_name, team = resolved
+        if team not in opponents:
+            return {"picks": [], "message": f"{full_name} ({team}) has no upcoming game on the schedule -- bye week?"}
         opp, _ = opponents[team]
-        result = nfl_props.project_player_stat(db_path, player_name, stat_type, threshold, season, opponent_team=opp)
+        result = nfl_props.project_player_stat(db_path, full_name, stat_type, threshold, season, opponent_team=opp)
         if result is None:
-            return {"picks": [], "message": f"Not enough games played yet this season for {player_name}."}
+            return {"picks": [], "message": f"Not enough games played yet this season for {full_name}."}
         return {"picks": [{"player": result["player"], "team": result["team"],
                             "detail": f"vs {opp} · season avg {result['season_avg']}, "
                                       f"matchup-adjusted {result['matchup_adjusted_avg']}",
@@ -581,6 +584,9 @@ def register_nfl_routes(app):
         if not player or stat not in nfl_props.STAT_FAMILY or not opponent:
             return jsonify({"error": "need player, stat, opponent"}), 400
         try:
+            resolved = nfl_props.resolve_player(NFL_STATE["db_path"], player, NFL_STATE["season"], stat)
+            if resolved:
+                player = resolved[0]
             result = nfl_props.project_player_stat(NFL_STATE["db_path"], player, stat, int(threshold),
                                                      NFL_STATE["season"], opponent_team=opponent)
         except Exception as e:

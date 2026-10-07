@@ -93,6 +93,37 @@ def load_player_games(db_path, season, upto_week=None):
     return df
 
 
+def resolve_player(db_path, name, season, stat_type):
+    """Turns whatever the user typed ("Gibbs", "jahmyr gibbs", "J. Gibbs") into one real
+    player in this season's data: (full display name, most recent team), or None.
+    An exact full-name match wins outright; otherwise every typed word must be the start
+    of some word in a player's name. If that still matches several players (e.g. "Williams"),
+    the one with the most of THIS stat this season wins -- someone asking about passing
+    yards means the quarterback, rushing yards means the back who actually runs."""
+    cleaned = " ".join(name.replace(".", " ").lower().split())
+    if not cleaned:
+        return None
+    df = load_player_games(db_path, season)
+    if df.empty:
+        return None
+    names = df["player_display_name"].dropna().unique()
+
+    exact = [n for n in names if n.lower() == cleaned]
+    if exact:
+        matches = exact
+    else:
+        tokens = cleaned.split()
+        matches = [n for n in names
+                   if all(any(w.startswith(t) for w in n.lower().replace(".", " ").split()) for t in tokens)]
+    if not matches:
+        return None
+
+    sub = df[df["player_display_name"].isin(matches)]
+    best = sub.groupby("player_display_name")[stat_type].apply(lambda s: s.astype(float).sum()).idxmax()
+    latest = sub[sub["player_display_name"] == best].sort_values("week").iloc[-1]
+    return best, latest["team"]
+
+
 def compute_defense_allowed_rates(player_games_df, position_group_members):
     """{(team, position_group): per_game_mean} entering NOW (i.e. using every row already
     in player_games_df -- caller controls point-in-time-ness via the `upto_week` filter on
