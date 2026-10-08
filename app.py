@@ -902,11 +902,16 @@ def api_ask():
     # LLM parser first (only if a key is configured) -- handles much broader phrasing
     # across both sports; falls back to the regex parser (MLB-only) on any failure so the
     # chat never breaks. See llm_query.py.
+    sport_hint = body.get("sport") if body.get("sport") in ("mlb", "nfl") else None
     llm_parsed = None
     try:
-        llm_parsed = llm_query.parse_query_with_llm(query, today)
+        llm_parsed = llm_query.parse_query_with_llm(query, today, sport_hint=sport_hint)
     except Exception as e:
         print(f"LLM parser errored (falling back): {e}")
+    if not llm_parsed:
+        # AI parser unavailable or couldn't make sense of it: NFL-looking questions (or any question
+        # asked from the NFL tab) get the NFL keyword parser, instead of falling into the MLB-only one.
+        llm_parsed = nfl_site.parse_nfl_query_regex(query, assume_nfl=(sport_hint == "nfl"))
 
     if llm_parsed and llm_parsed["sport"] == "nfl":
         try:
@@ -914,7 +919,9 @@ def api_ask():
                 result = nfl_site.build_nfl_prop_response(llm_parsed["count"], llm_parsed["threshold"],
                                                            llm_parsed["stat_type"], llm_parsed["player_name"])
             else:
-                result = nfl_site.build_nfl_picks_response(llm_parsed["mode"], llm_parsed["count"], llm_parsed["date"])
+                # No day named (or "this week") means the whole week's slate, not just today's date.
+                nfl_date = llm_parsed["date"] if llm_parsed.get("date_raw") else None
+                result = nfl_site.build_nfl_picks_response(llm_parsed["mode"], llm_parsed["count"], nfl_date)
         except Exception as e:
             return jsonify({"error": f"NFL data request failed ({type(e).__name__}) -- try again.",
                              "picks": [], "message": "Request failed, try again."}), 503

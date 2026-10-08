@@ -13,6 +13,7 @@ of work (an nfl_pick_accuracy_tracker.py mirroring the MLB one, and live score p
 """
 import datetime
 import math
+import re
 import sqlite3
 import threading
 import time
@@ -521,23 +522,131 @@ def game_props(pred, limit=10):
 
 
 def build_nfl_picks_response(mode, count, target_date):
-    """Team-level favorite/upset picks for NFL, mirroring app.py's build_picks_response."""
+    """Team-level favorite/upset picks for NFL, mirroring app.py's build_picks_response.
+    target_date=None means "this week" -- the whole next slate of games (an NFL week spans
+    Thursday to Monday, so matching one calendar day answers "this week" with nothing)."""
     if not NFL_STATE.get("ready"):
         return {"picks": [], "message": "NFL data is still loading."}
-    candidates = [p for p in NFL_STATE["predictions"].values() if p.get("available") and p["date"] == target_date]
+    available = [p for p in NFL_STATE["predictions"].values() if p.get("available")]
+    if target_date is None:
+        if not available:
+            return {"picks": [], "message": "No NFL games with enough data to predict on yet."}
+        week = min(p["week"] for p in available)
+        candidates = [p for p in available if p["week"] == week]
+        scope = f"Week {week}"
+    else:
+        candidates = [p for p in available if p["date"] == target_date]
+        scope = target_date
+    if not candidates and target_date is not None:
+        # Nothing on that exact day (NFL plays Thu/Sun/Mon) -- show the week's slate instead of a dead end.
+        fallback = build_nfl_picks_response(mode, count, None)
+        fallback["message"] = f"No NFL games on {target_date}. " + fallback["message"]
+        return fallback
     if not candidates:
-        return {"picks": [], "message": f"No NFL games with enough data to predict on {target_date}."}
+        return {"picks": [], "message": f"No NFL games with enough data to predict on {scope}."}
     if mode == "upset":
         ranked = sorted(candidates, key=lambda p: abs(p["home_win_prob"] - 0.5))
     else:
         ranked = sorted(candidates, key=lambda p: max(p["home_win_prob"], 1 - p["home_win_prob"]), reverse=True)
     picks = []
     for p in ranked[:count]:
-        prob = p["home_win_prob"] if p["favored_team"] == p["home_name"] else 1 - p["home_win_prob"]
-        picks.append({"pick": p["favored_team"], "matchup": f"{p['away_name']} @ {p['home_name']}",
+        # favored_team is the ABBREVIATION -- comparing it to home_name (full name) never matched, so
+        # every home favorite showed its opponent's probability (e.g. a 77% favorite as "23%").
+        prob = p["home_win_prob"] if p["favored_team"] == p["home_team"] else 1 - p["home_win_prob"]
+        picks.append({"pick": NFL_TEAM_NAMES.get(p["favored_team"], p["favored_team"]),
+                      "matchup": f"{p['away_name']} @ {p['home_name']}",
                       "date": p["date"], "probability": prob})
     label = "upset shots" if mode == "upset" else "picks"
-    return {"picks": picks, "message": f"Best NFL {label} for {target_date}."}
+    return {"picks": picks, "message": f"Best NFL {label} for {scope}."}
+
+
+def build_best_props_overview(count):
+    """"Best nfl props this week" with no stat named: the strongest leans on this week's
+    sportsbook board. Lines where our number is far from the book's (likely a role change or
+    injury we don't know about) are left out rather than shown as the "best" ones."""
+    board = [e for e in NFL_STATE.get("prop_board") or [] if "prob_over" in e and not e.get("big_gap")]
+    if not board:
+        return {"picks": [], "message": "No NFL player props are posted yet -- sportsbooks usually put them up a few "
+                                        "days before kickoff, and this checks for new ones every hour."}
+    picks = []
+    for e in sorted(board, key=_lean_key)[:count]:
+        over = e["prob_over"] >= 0.5
+        picks.append({
+            "player": e["our_name"], "team": e["team"],
+            "detail": f"{'Over' if over else 'Under'} {e['line']:g} {e['label']} · vs {e['opponent']} · "
+                      f"we project {e['projection']:g} (season avg {e['season_avg']:g})",
+            "probability": e["prob_over"] if over else 1 - e["prob_over"],
+        })
+    return {"picks": picks, "message": "Strongest leans against DraftKings' lines this week -- our model's view of "
+                                       "each line, not a bet recommendation. Full list on the Props tab."}
+
+
+_NFL_HINT = re.compile(r"\b(nfl|football|quarterbacks?|qbs?|running backs?|wide receivers?|tight ends?|passing|rushing|"
+                       r"receiving|receptions?|catches|touchdown passes|interceptions?)\b", re.I)
+_NFL_STAT_PATTERNS = [  # checked in order: TD/INT phrasings before the bare "yards" ones
+    ("passing_tds", r"pass(?:ing)?\s*(?:td|touchdown)|td\s*passes|touchdown\s*passes"),
+    ("passing_interceptions", r"interception"),
+    ("rushing_tds", r"rush(?:ing)?\s*(?:td|touchdown)"),
+    ("receiving_tds", r"receiving\s*(?:td|touchdown)"),
+    ("passing_yards", r"pass(?:ing)?\s*y(?:ar)?ds|throw\s*for"),
+    ("rushing_yards", r"rush(?:ing)?\s*y(?:ar)?ds|run\s*for"),
+    ("receiving_yards", r"rec(?:eiving)?\s*y(?:ar)?ds"),
+    ("receptions", r"receptions?|catches|catch"),
+]
+
+
+_QUERY_STOPWORDS = {
+    "will", "run", "for", "yards", "yard", "yds", "this", "week", "best", "nfl", "props", "prop", "top", "chance",
+    "the", "catch", "throw", "pass", "passing", "rushing", "receiving", "receptions", "reception", "touchdowns",
+    "touchdown", "tds", "over", "under", "more", "than", "get", "score", "have", "does", "did", "his", "and",
+    "football", "players", "player", "picks", "upset", "with", "what", "who", "how", "many", "much", "game",
+    "tonight", "today", "tomorrow", "catches", "interceptions", "interception", "rush", "receive", "receives",
+}
+
+
+def _find_player_word(q, stat_type):
+    """Keyword-fallback player lookup: the longest word in the question that is exactly a word of some
+    real player's name this season (so "Gibbs" -> Jahmyr Gibbs, and team names like "lions" never match).
+    resolve_player then settles any tie by who has the most of that stat."""
+    if not NFL_STATE.get("ready"):
+        return None
+    try:
+        df = nfl_props.load_player_games(NFL_STATE["db_path"], NFL_STATE["season"])
+    except Exception:
+        return None
+    name_words = {w for n in df["player_display_name"].dropna().unique() for w in nfl_props._norm_name(n).split()}
+    tokens = [t for t in re.findall(r"[a-z]{3,}", q) if t not in _QUERY_STOPWORDS and t in name_words]
+    return max(tokens, key=len) if tokens else None
+
+
+def parse_nfl_query_regex(query, assume_nfl=False):
+    """Keyword fallback for NFL questions, used only when the AI parser isn't available (no
+    credits, network error). Returns the same shape llm_query produces, or None if the question
+    doesn't look NFL-related. assume_nfl=True means the user is on the NFL tab, so the question
+    doesn't need to say "nfl" itself."""
+    q = query.lower()
+    if not (assume_nfl or _NFL_HINT.search(q)):
+        return None
+    stat = next((name for name, pat in _NFL_STAT_PATTERNS if re.search(pat, q)), None)
+    if "upset" in q:
+        mode = "upset"
+    elif stat or re.search(r"\bprops?\b|chance for|best chance", q):
+        mode = "prop"
+    else:
+        mode = "favorite"
+    m = re.search(r"(\d+)\s*\+", q) or re.search(
+        r"(\d+)\s*(?:passing|rushing|receiving|pass|rush|rec|yds|yards|td|tds|receptions?|catches)", q)
+    threshold = int(m.group(1)) if m else 1
+    m = re.search(r"\b(\d+)\s+(?:best|top)\b", q) or re.search(r"\btop\s+(\d+)\b", q)
+    count = min(10, int(m.group(1))) if m else (5 if (mode == "prop" and not stat) else 3)
+    player_name = _find_player_word(q, stat) if stat and mode == "prop" else None
+    date = None
+    day_words = re.search(r"(today|tonight|tomorrow|yesterday)", q)
+    if day_words and not re.search(r"week", q):
+        offset = {"tomorrow": 1, "yesterday": -1}.get(day_words.group(1), 0)
+        date = (_eastern_today() + datetime.timedelta(days=offset)).isoformat()
+    return {"sport": "nfl", "mode": mode, "count": count, "date": date, "date_raw": date,
+            "stat_type": stat, "threshold": threshold, "player_name": player_name}
 
 
 def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
@@ -545,6 +654,11 @@ def build_nfl_prop_response(count, threshold, stat_type, player_name=None):
     matchup across every player at the relevant position with an upcoming game."""
     if not NFL_STATE.get("ready"):
         return {"picks": [], "message": "NFL data is still loading."}
+    if stat_type is None:
+        if player_name:
+            return {"picks": [], "message": f"Which stat for {player_name}? Try passing yards, rushing yards, "
+                                            f"receiving yards, receptions, or touchdowns."}
+        return build_best_props_overview(count)
     db_path, season = NFL_STATE["db_path"], NFL_STATE["season"]
     opponents = team_upcoming_opponents()
     label = nfl_props.STAT_LABELS.get(stat_type, stat_type)

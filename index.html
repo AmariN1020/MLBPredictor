@@ -323,7 +323,7 @@
           <input type="text" id="pickQuery" placeholder='Try "best chance for a home run today"' autocomplete="off">
           <button class="btn" id="pickBtn">Search</button>
         </div>
-        <div class="chips">
+        <div class="chips" id="pickChips">
           <button class="chip" data-q="3 best picks for today">Top 3 teams today</button>
           <button class="chip" data-q="best upset today">Best upset</button>
           <button class="chip" data-q="3 best chance for 2+ hits today">2+ hits</button>
@@ -658,7 +658,7 @@ async function askPicks(q) {
   const btn = $('pickBtn'); btn.disabled = true; btn.textContent = 'Searching…';
   const box = $('pickAnswer');
   try {
-    const data = await getJSON('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query }) });
+    const data = await getJSON('/api/ask', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ query, sport: SPORT }) });
     if (!data.picks || !data.picks.length) {
       box.innerHTML = `<div class="pick-note">${data.message || 'No picks found.'}</div>`;
     } else {
@@ -675,7 +675,35 @@ async function askPicks(q) {
 }
 $('pickBtn').onclick = () => askPicks();
 $('pickQuery').addEventListener('keydown', e => { if (e.key === 'Enter') askPicks(); });
-document.querySelectorAll('.chip').forEach(c => c.addEventListener('click', () => askPicks(c.dataset.q)));
+const CHIP_SETS = {
+  mlb: [
+    ['Top 3 teams today', '3 best picks for today'], ['Best upset', 'best upset today'],
+    ['2+ hits', '3 best chance for 2+ hits today'], ['Home run', '3 best chance for a home run today'],
+    ['2+ RBI', '3 best chance for 2+ RBI today'], ['3+ total bases', '3 best chance for 3+ total bases today'],
+    ['Pitcher 5+ Ks', '3 best pitcher 5+ strikeouts today'], ['Top 3 teams tomorrow', '3 best picks for tomorrow'],
+  ],
+  nfl: [
+    ['Top 3 teams this week', '3 best nfl picks this week'], ['Best upset', 'best nfl upset this week'],
+    ['Best props this week', 'best nfl props this week'],
+    ['250+ passing yds', '3 best chance for 250+ passing yards this week nfl'],
+    ['80+ rushing yds', '3 best chance for 80+ rushing yards this week nfl'],
+    ['70+ receiving yds', '3 best chance for 70+ receiving yards this week nfl'],
+    ['5+ receptions', '3 best chance for 5+ receptions this week nfl'],
+    ['2+ passing TDs', '3 best chance for 2+ passing touchdowns this week nfl'],
+  ],
+};
+const CHAT_PLACEHOLDERS = {
+  mlb: 'Try "best chance for a home run today"',
+  nfl: 'Try "best nfl props this week" or "will Gibbs run for 80+ yards"',
+};
+function renderPickChips() {
+  $('pickChips').innerHTML = CHIP_SETS[SPORT].map(([label, q]) => `<button class="chip" data-q="${q}">${label}</button>`).join('');
+  $('pickQuery').placeholder = CHAT_PLACEHOLDERS[SPORT];
+  $('pickAnswer').innerHTML = '';
+}
+$('pickChips').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (b) askPicks(b.dataset.q);
+});
 
 /* ---------- TRACK RECORD ---------- */
 let REC = {};
@@ -1248,6 +1276,7 @@ async function loadNflLive() {
   } catch (e) { /* non-fatal -- the live grid above already rendered fine */ }
 }
 async function loadForSport() {
+  renderPickChips();
   if (SPORT === 'mlb') {
     $('gameGrid').classList.add('game-grid');
     loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });

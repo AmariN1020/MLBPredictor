@@ -35,8 +35,8 @@ Output ONLY a single JSON object, no other text, matching this exact shape:
   "sport": "mlb" or "nfl",
   "mode": "prop" (asking about a specific player's stat) or "favorite" (asking for best team picks) or "upset" (asking for underdogs),
   "count": integer 1-10, how many results were asked for (default 3 if not stated),
-  "date": "today", "tomorrow", "yesterday", an explicit "YYYY-MM-DD", or null if not stated,
-  "stat_type": for prop mode only, one of {MLB_STAT_TYPES} for MLB or {NFL_STAT_TYPES} for NFL -- pick the closest match, or null,
+  "date": "today", "tomorrow", "yesterday", an explicit "YYYY-MM-DD", or null if not stated. For NFL, "this week" / no day named means null (the whole week's slate),
+  "stat_type": for prop mode only, one of {MLB_STAT_TYPES} for MLB or {NFL_STAT_TYPES} for NFL -- pick the closest match, or null. For NFL, a GENERAL props request that names no specific stat ("best nfl props this week") is mode "prop" with stat_type null,
   "threshold": for prop mode only, the number asked about (e.g. "250+ yards" -> 250, "a home run" -> 1), default 1,
   "player_name": for prop mode only, the player's name if one specific player was named, else null
 }}
@@ -47,6 +47,10 @@ Examples:
 "best wr matchups for receiving yards" -> {{"sport":"nfl","mode":"prop","count":3,"date":null,"stat_type":"receiving_yards","threshold":1,"player_name":null}}
 "chance judge hits a home run today" -> {{"sport":"mlb","mode":"prop","count":1,"date":"today","stat_type":"home_runs","threshold":1,"player_name":"Judge"}}
 
+"best nfl props this week" -> {{"sport":"nfl","mode":"prop","count":5,"date":null,"stat_type":null,"threshold":1,"player_name":null}}
+"3 best nfl picks this week" -> {{"sport":"nfl","mode":"favorite","count":3,"date":null,"stat_type":null,"threshold":1,"player_name":null}}
+
+If the question doesn't name a sport, assume the sport named in the note appended to it (the section of the site the user is viewing).
 If the question doesn't clearly fit, make your best guess rather than refusing."""
 
 
@@ -73,8 +77,9 @@ def _validate(parsed):
     stat_type = parsed.get("stat_type")
     if stat_type not in valid_stats:
         stat_type = None
-    if mode == "prop" and stat_type is None:
-        return None  # can't do anything useful with a prop request and no recognized stat
+    if mode == "prop" and stat_type is None and sport == "mlb":
+        return None  # MLB can't do anything useful with a prop request and no recognized stat
+    # (NFL can: a general "best props this week" request is answered from the sportsbook board)
 
     date_raw = parsed.get("date")
     date = date_raw if isinstance(date_raw, str) and date_raw else None
@@ -82,11 +87,11 @@ def _validate(parsed):
     player_name = parsed.get("player_name")
     player_name = player_name.strip() if isinstance(player_name, str) and player_name.strip() else None
 
-    return {"sport": sport, "mode": mode, "count": count, "date": date,
+    return {"sport": sport, "mode": mode, "count": count, "date": date, "date_raw": date,
             "stat_type": stat_type, "threshold": threshold, "player_name": player_name}
 
 
-def parse_query_with_llm(query, today):
+def parse_query_with_llm(query, today, sport_hint=None):
     api_key = os.environ.get("ANTHROPIC_API_KEY")
     if not api_key:
         return None
@@ -96,7 +101,9 @@ def parse_query_with_llm(query, today):
             headers={"x-api-key": api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
             json={
                 "model": MODEL, "max_tokens": 300, "system": SYSTEM_PROMPT,
-                "messages": [{"role": "user", "content": query}],
+                "messages": [{"role": "user", "content": query + (
+                    f"\n\n(Note: the user is currently viewing the {sport_hint.upper()} section of the site.)"
+                    if sport_hint in ("mlb", "nfl") else "")}],
             },
             timeout=12,
         )
