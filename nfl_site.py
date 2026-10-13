@@ -29,6 +29,7 @@ import nfl_props
 import nfl_live_scores
 import nfl_sidebar
 import nfl_prop_lines
+import nfl_prop_record
 from nfl_pick_accuracy_tracker import compute_season_pick_accuracy
 
 NFL_STATE = {"ready": False}
@@ -491,10 +492,15 @@ def build_prop_board():
                     big_gap = proj > 1.5 * l["line"] or proj < l["line"] / 1.5
                     entry.update(projection=proj, season_avg=float(r["season_avg"]),
                                  prob_over=float(r["probability"]), games_played=int(r["games_played"]),
-                                 big_gap=bool(big_gap))
+                                 big_gap=bool(big_gap), qb_changed=bool(r.get("qb_changed")),
+                                 notes=r.get("notes") or [])
         board.append(entry)
     NFL_STATE["prop_board"] = board
     print(f"NFL prop board: {len(board)} lines, {sum(1 for e in board if 'prob_over' in e)} with a projection")
+    try:
+        nfl_prop_record.update(board, NFL_STATE["predictions"], season, db_path)
+    except Exception as e:
+        print(f"prop record update failed (continuing): {e}")
 
 
 def book_line_note(full_name, stat_type):
@@ -510,7 +516,7 @@ def book_line_note(full_name, stat_type):
 
 def _lean_key(e):
     """Sort key: believable leans first (strongest first), big-gap-vs-the-book lines after."""
-    return (bool(e.get("big_gap")), -abs(e["prob_over"] - 0.5))
+    return (bool(e.get("big_gap") or e.get("qb_changed")), -abs(e["prob_over"] - 0.5))
 
 
 def game_props(pred, limit=10):
@@ -564,7 +570,7 @@ def build_best_props_overview(count):
     """"Best nfl props this week" with no stat named: the strongest leans on this week's
     sportsbook board. Lines where our number is far from the book's (likely a role change or
     injury we don't know about) are left out rather than shown as the "best" ones."""
-    board = [e for e in NFL_STATE.get("prop_board") or [] if "prob_over" in e and not e.get("big_gap")]
+    board = [e for e in NFL_STATE.get("prop_board") or [] if "prob_over" in e and not (e.get("big_gap") or e.get("qb_changed"))]
     if not board:
         return {"picks": [], "message": "No NFL player props are posted yet -- sportsbooks usually put them up a few "
                                         "days before kickoff, and this checks for new ones every hour."}
@@ -832,7 +838,8 @@ def register_nfl_routes(app):
             return jsonify({"available": False, "props": [], **status,
                             "reason": "No player props are posted yet. Sportsbooks usually put them up a few days before "
                                       "kickoff -- this page checks every hour and fills in on its own."})
-        return jsonify({"available": True, "props": comparable, "total_lines": len(board), **status})
+        record = nfl_prop_record.summary(NFL_STATE["season"], NFL_STATE["db_path"])
+        return jsonify({"available": True, "props": comparable, "total_lines": len(board), "record": record, **status})
 
     @app.route("/api/nfl/sidebar")
     def nfl_sidebar_route():

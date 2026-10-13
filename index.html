@@ -394,6 +394,7 @@
       <button class="chip" data-grp="rushing">Rushing</button>
       <button class="chip" data-grp="receiving">Receiving</button>
     </div>
+    <div id="propsRecord" class="card" style="margin-top:14px;display:none"></div>
     <div id="propsBody" style="margin-top:14px"><div class="skeleton"></div></div>
     <p class="small faint" style="margin-top:12px">Lines are the book's main over/under for each player (we only get the line, not the price, so this can't say a bet is
       "+EV"). "Lean" is just our model's view of that line &mdash; the book's number already reflects the market, so treat it as a second opinion, not a pick.
@@ -952,7 +953,7 @@ async function openNflGame(gameId) {
     }
   }
   const injuryWatch = injuryLines.length ? `<div class="m-why">${injuryLines.join('<br>')}</div>` : '';
-  const propLines = (d.props || []).filter(p => !p.big_gap).slice(0, 6).map(p => {
+  const propLines = (d.props || []).filter(p => !p.big_gap && !p.qb_changed).slice(0, 6).map(p => {
     const l = propLean(p);
     return `<b>${p.our_name || p.player}</b> — ${p.label}: book ${p.line} · we project ${p.projection} · ${l.text}`;
   });
@@ -1203,17 +1204,33 @@ function propLean(p) {
   const over = p.prob_over >= 0.5;
   return { text: (over ? 'Over ' : 'Under ') + pct(over ? p.prob_over : 1 - p.prob_over, 0), over };
 }
+function renderPropsRecord(rec) {
+  const box = $('propsRecord');
+  box.style.display = 'block';
+  if (!rec || !rec.available) {
+    box.innerHTML = `<div class="small"><b>Pick record</b> &mdash; every board is frozen right before kickoff and graded once the games finish,
+      so a real record builds here automatically starting with this week's games.${rec && rec.frozen_lines ? ` (${rec.frozen_lines} lines frozen so far.)` : ''}</div>`;
+    return;
+  }
+  const weeks = rec.weeks.filter(w => w.graded).map(w => `Wk ${w.week}: ${w.right}/${w.graded} (${pct(w.rate, 0)})`).join(' &nbsp;·&nbsp; ');
+  box.innerHTML = `<div style="display:flex;gap:18px;align-items:baseline;flex-wrap:wrap">
+      <div><div class="small faint">Top ${rec.top_n} picks each week, graded after the games</div>
+      <div style="font-size:1.5rem;font-weight:800">${rec.right} of ${rec.graded} <span class="faint" style="font-size:1rem">(${pct(rec.rate, 0)})</span></div></div>
+      <div class="small faint" style="flex:1;min-width:220px">${weeks}<br>Frozen before kickoff, so this can't be flattered after the fact.
+      Break-even at standard -110 pricing is about 52%.${rec.void ? ` ${rec.void} voided (player had no stat that game).` : ''}</div></div>`;
+}
 function renderNflProps(grp) {
   const rows = (grp === 'ALL' ? NFL_PROPS : NFL_PROPS.filter(p => PROP_GROUPS[grp].includes(p.stat_type))).slice(0, 100);
   if (!rows.length) { $('propsBody').innerHTML = '<div class="card empty">No props in this category yet.</div>'; return; }
   $('propsBody').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Stat</th><th>Book line</th>
     <th>We project</th><th>Lean</th></tr></thead><tbody>${rows.map(p => {
       const l = propLean(p);
-      const cls = p.big_gap ? 'c-toss' : (l.over ? 'b-hit' : 'c-lean');
+      const lowConf = p.big_gap || p.qb_changed;
+      const cls = lowConf ? 'c-toss' : (l.over ? 'b-hit' : 'c-lean');
       return `<tr><td><b>${p.our_name || p.player}</b><div class="small faint">${p.team} vs ${p.opponent} · ${p.kickoff || ''}</div></td>
         <td>${p.label}</td><td style="font-variant-numeric:tabular-nums">${p.line}</td>
-        <td style="font-variant-numeric:tabular-nums">${p.projection}<div class="small faint">${p.season_avg} avg · ${p.games_played} gms</div></td>
-        <td><span class="badge ${cls}">${l.text}</span>${p.big_gap ? ' <span title="Our number is far from the book line, so the book likely knows something we do not (role change, injury).">&#9888;</span>' : ''}</td></tr>`;
+        <td style="font-variant-numeric:tabular-nums">${p.projection}<div class="small faint">${p.season_avg} avg · ${p.games_played} gms${(p.notes && p.notes.length) ? ' · ' + p.notes.join('; ') : ''}</div></td>
+        <td><span class="badge ${cls}">${l.text}</span>${p.big_gap ? ' <span title="Our number is far from the book line, so the book likely knows something we do not (role change, injury).">&#9888;</span>' : ''}${p.qb_changed ? ' <span title="This team changed quarterbacks and there are not enough games with the current one, so our number is low-confidence.">&#9888; QB change</span>' : ''}</td></tr>`;
     }).join('')}</tbody></table></div>`;
 }
 async function loadNflProps() {
@@ -1224,6 +1241,7 @@ async function loadNflProps() {
     return;
   }
   NFL_PROPS = d.props || [];
+  renderPropsRecord(d.record);
   $('propsUpdated').textContent = `Lines updated ${timeAgo(d.updated)} · ${d.games_with_props} of ${d.games_total} games have props posted.`;
   renderNflProps(document.querySelector('#propsFilter .chip.on')?.dataset.grp || 'ALL');
 }

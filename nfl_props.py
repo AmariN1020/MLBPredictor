@@ -171,6 +171,90 @@ def compute_defense_allowed_rates(player_games_df, position_group_members):
     return out
 
 
+PASSING_STATS = {"passing_yards", "passing_tds", "passing_interceptions"}
+RECEIVING_STATS = {"receiving_yards", "receptions", "receiving_tds"}
+# Rules applied by default. Chosen from replaying Weeks 4-5 of this season's real DraftKings boards
+# (about 95 top-50 picks): the QB partial-game rule is principled and neutral-to-slightly-positive; the
+# injury-exit rule never changed a pick; dropping a receiver's games with the old QB ("qbctx") or
+# demoting such lines ("qbflag") scored WORSE (45.3% -> 41.7%), so those are off. The QB change is
+# still surfaced as an informational note ("qbnote") that does not affect ranking. Small sample --
+# the weekly frozen record (nfl_prop_record.py) is what will settle these properly.
+DEFAULT_RULES = ("partial", "exit", "qbnote")
+PARTIAL_QB_SHARE = 0.5       # a QB with under half his team's passing yards that game didn't play it
+INJURY_EXIT_RATIO = 0.35     # a very low game followed by a missed game = likely left hurt
+
+
+def _team_context(df):
+    """Per (team, week): total team passing yards and which QB led them, plus the weeks each team
+    actually played -- everything the role/partial-game rules below need, from box scores alone."""
+    qb = df[(df["position"] == "QB") & df["passing_yards"].notna()]
+    if qb.empty:
+        return {"tot": {}, "lead": {}, "team_weeks": {}}
+    g = qb.groupby(["team", "week"])
+    lead_rows = qb.loc[g["passing_yards"].idxmax().values]
+    return {
+        "tot": g["passing_yards"].sum().to_dict(),
+        "lead": lead_rows.set_index(["team", "week"])["player_id"].to_dict(),
+        "team_weeks": df.groupby("team")["week"].apply(lambda s: set(s.unique())).to_dict(),
+    }
+
+
+def _apply_context_rules(rows, stat_type, ctx, enabled=None):
+    """Drops games that don't describe the player's current role, and says what it did.
+    Not a generic outlier filter -- a big game (a 62-yard rusher) is real information about role,
+    so only games the player clearly didn't play in the normal way are removed:
+      1. QB passing stats: games where he threw under half his team's passing yards (came in late
+         or left early -- e.g. an 18-yard relief game behind the starter).
+      2. Anyone else: a very low game followed by a game he missed entirely while his team played
+         (he most likely left hurt).
+      3. Receivers/backs on pass-game stats: games with a different QB than the team's current one,
+         when at least 3 games with the current QB remain; otherwise they're kept and flagged
+         qb_changed so the number is shown as low-confidence.
+    Returns (rows, notes, qb_changed)."""
+    enabled = DEFAULT_RULES if enabled is None else enabled
+    notes, qb_changed = [], False
+    rows = rows.sort_values("week")
+    is_passer = stat_type in PASSING_STATS and (rows["position"] == "QB").all()
+
+    if is_passer and "partial" in enabled:
+        share = rows.apply(lambda r: (r["passing_yards"] / ctx["tot"][(r["team"], r["week"])])
+                           if ctx["tot"].get((r["team"], r["week"])) else 1.0, axis=1)
+        keep = share >= PARTIAL_QB_SHARE
+        if (~keep).any():
+            notes.append(f"{int((~keep).sum())} partial game(s) removed (came in late or left early)")
+            rows = rows[keep]
+    elif not is_passer and "exit" in enabled:
+        vals = rows[stat_type].astype(float)
+        if len(rows) >= 4:
+            played_weeks = set(rows["week"])
+            drop = []
+            for idx, r in rows.iterrows():
+                others = vals.drop(idx)
+                med = others.median()
+                tw = ctx["team_weeks"].get(r["team"], set())
+                if med > 0 and vals[idx] < INJURY_EXIT_RATIO * med and (r["week"] + 1) in tw                         and (r["week"] + 1) not in played_weeks:
+                    drop.append(idx)
+            if drop and len(rows) - len(drop) >= 3:
+                rows = rows.drop(drop)
+                notes.append(f"{len(drop)} injury-shortened game(s) removed")
+
+    if ({"qbctx", "qbflag", "qbnote"} & set(enabled)) and stat_type in RECEIVING_STATS and not rows.empty:
+        last = rows.iloc[-1]
+        team_weeks = [w for (t, w) in ctx["lead"] if t == last["team"]]
+        cur_qb = ctx["lead"].get((last["team"], max(team_weeks))) if team_weeks else None
+        leads = [ctx["lead"].get((r["team"], r["week"])) for _, r in rows.iterrows()]
+        if cur_qb and any(l is not None and l != cur_qb for l in leads):
+            same = rows[[l == cur_qb for l in leads]]
+            if "qbctx" in enabled and len(same) >= 3:
+                notes.append(f"{len(rows) - len(same)} game(s) with a different QB removed")
+                rows = same
+            elif "qbctx" in enabled or "qbflag" in enabled:
+                qb_changed = True
+            if "qbnote" in enabled:
+                notes.append("team changed QBs this season")
+    return rows, notes, qb_changed
+
+
 def project_player_stat(db_path, player_name, stat_type, threshold, season, opponent_team, upto_week=None):
     """Single-player, single-stat projection against a specific upcoming opponent.
     `opponent_team` MUST be the real next opponent (from the schedule) -- deliberately a
@@ -182,7 +266,7 @@ def project_player_stat(db_path, player_name, stat_type, threshold, season, oppo
     return project_from_df(df, player_name, stat_type, threshold, opponent_team)
 
 
-def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowed_cache=None):
+def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowed_cache=None, context_rules=True):
     """Same projection as project_player_stat, but on an already-loaded player_games table
     (and an optional dict to reuse the per-position defense-allowed rates) -- lets hundreds
     of sportsbook lines be scored in one pass instead of re-reading the db for each one."""
@@ -191,6 +275,14 @@ def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowe
     members = POSITION_GROUP_MEMBERS[pos_group]
 
     player_rows = df[df["player_display_name"].str.lower() == player_name.lower()]
+    notes, qb_changed = [], False
+    if context_rules and len(player_rows):
+        if allowed_cache is not None:
+            ctx = allowed_cache.setdefault("_ctx", _team_context(df))
+        else:
+            ctx = _team_context(df)
+        enabled = DEFAULT_RULES if context_rules is True else tuple(context_rules)
+        player_rows, notes, qb_changed = _apply_context_rules(player_rows, stat_type, ctx, enabled)
     if len(player_rows) < 3:
         return None
 
@@ -234,4 +326,5 @@ def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowe
         "stat": stat_type, "threshold": threshold, "probability": prob,
         "season_avg": round(player_mean, 1), "matchup_adjusted_avg": round(adjusted_mean, 1),
         "opponent": opponent_team, "games_played": len(player_rows),
+        "notes": notes, "qb_changed": qb_changed,
     }
