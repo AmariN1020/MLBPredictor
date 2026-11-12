@@ -299,3 +299,60 @@ given available data; see below.
   pull (cache starts empty), but every run after that only fetches the
   handful of newly-completed games since the last ingest -- a daily update
   should drop from ~15-25 min to well under a minute of API time.
+
+## Front-page redesign (2026-11-12)
+
+- **Palette:** light by default (it no longer follows the device's dark setting), with a softer accent blue
+  and cleaner neutrals. Dark mode is still there behind the toggle, but it is now a neutral graphite instead
+  of navy.
+- **Layout:** ESPN-style home page -- a live scoreboard strip under the header (MLB from `/api/live`, NFL
+  from `/api/nfl/live`, refreshed every 30s, hidden when there are no games), a lead story with image plus
+  three side stories, a two-column body (picks on the left, news rail on the right), and a Highlights video
+  module. The old fixed-position NFL sidebar is gone; its odds / injury watch / trade rumors cards now live in
+  the right rail, and the "Latest news" card is shared by both sports.
+- **New backend piece:** `media_feed.py` + `GET /api/media/<mlb|nfl>`. Stories come from ESPN's public news
+  endpoint (same source the NFL sidebar already used; paywalled items are skipped). Videos come from the
+  official MLB / NFL YouTube channels' public RSS feeds and play through YouTube's own embedded player
+  (youtube-nocookie.com), loaded only when you press play. Everything is cached for 10 minutes and the last good
+  copy is kept if a feed goes down. All 30 videos in both feeds were checked as embeddable via YouTube oEmbed.
+- `fetch_live_scoreboard` now also returns `start_time` (UTC) so the strip can show first-pitch times in the
+  viewer's local time.
+- Text and links from third-party feeds are escaped / restricted to https before they reach the page.
+
+## NBA added, plus a News tab (2026-11-12)
+
+**What exists now:** a third sport (MLB / NFL / NBA switch) with Home picks, Track record, Teams + schedule, Live scores,
+Injuries, Props, plus a cross-sport **News** tab. Highlights (video) was removed from the home page as requested.
+
+**Data sources (all verified live before use):**
+- `nba_api` (stats.nba.com): one call per season returns every team's box score; another returns every player's. Used for ratings,
+  four factors, rest and availability. Works from a home connection; **cloud hosts are sometimes blocked by stats.nba.com -- not
+  verified on Render**. The site therefore boots from `seed/nba_real.db` first and only then tries to catch up (a block just means
+  the data stops advancing; nothing breaks).
+- ESPN public APIs: scoreboard + DraftKings spread/total, core odds (moneylines; **closing lines are kept for finished games back to
+  2018**), injuries, news, and `propBets` (lines **with prices**; boards for finished games are kept for this season only).
+- RealTimeSportsAPI (realtimesportsapi.com): **not used.** It needs an account/key, its free tier is 125 calls/month, and its own
+  NBA page lists odds as "not available" and says nothing about props. ESPN covers everything it would have added.
+
+**Files:** `ingest_nba_stats.py` (one `TeamStateEngine` computes every pre-game feature, used for training AND live predictions),
+`train_on_nba_data.py` (walk-forward by season; grades against the real market), `nba_live_scores.py`, `nba_prop_lines.py`,
+`nba_props.py`, `nba_prop_backtest.py` (+ its output `nba_prop_backtest.json`), `nba_site.py`, `media_feed.py` (news).
+
+**What the testing found (don't re-litigate without new data):**
+1. *What decides games* (measured on 9.5k games): net rating / Elo are the backbone; **who is missing from the rotation is the biggest
+   swing factor** (home team wins 40.9% when depleted, 68.0% when the visitor is); **back-to-backs matter** (home on a b2b 48.4%,
+   visitor on one 60.9%); the **four factors add nothing beyond net rating** (they are its components); home court is ~54-55% and shrinking.
+   The pasted article's "54.4% home win rate in 2025-26" is actually the 2024-25 figure; 2025-26 was 55.4%.
+2. *Model vs. the market:* walk-forward 2021-26 accuracy 66.7%; on the 3,842 games with real closing moneylines the model is 68.0% and
+   the sportsbook 69.3%. Blending model + market gives the model ~zero (slightly negative) weight. When the model disagrees with the
+   market by 4+ pts, the market's side wins ~59%. Flat-betting every model pick at real prices: about -4% ROI.
+3. *Props:* the projection itself beats season-average and last-5 average (points MAE 4.64 vs 4.93 / 4.85), but against 16,825 real
+   DraftKings props (169 games) the model's picks hit 50.9% vs a 53.3% break-even (-4.7% ROI). It is overconfident against the book,
+   so the board shows a **calibrated** probability (market price blended with the model, weights fitted in the backtest) rather than
+   the raw one. Overs hit only 47.0%; "always under" is the least-bad strategy at -1.7%. Sample is 22 game days -- small.
+4. A bug found and fixed along the way: last season's roster kept a stale "last seen" marker, so players who left a team counted as
+   "missing" for the whole next season. Fixed in `_Team.reset_season`.
+
+**To refresh:** `python3 ingest_nba_stats.py --seasons 2018,...,2026 --db nba_real.db` (re-pulls history; closing lines already stored
+are reused), then `python3 nba_prop_backtest.py --db nba_real.db --calibrate` and copy both outputs into the repo.
+Forward-looking prop record (freeze-and-grade like the NFL one) is NOT built; the backtest is the evidence for now.

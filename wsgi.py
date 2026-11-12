@@ -26,6 +26,9 @@ SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "mlb_rea
 NFL_DB = os.environ.get("NFL_DB_PATH", "nfl_real.db")
 NFL_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "nfl_real.db")
 
+NBA_DB = os.environ.get("NBA_DB_PATH", "nba_real.db")
+NBA_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "nba_real.db")
+
 if not os.path.exists(DB):
     os.makedirs(os.path.dirname(os.path.abspath(DB)), exist_ok=True)
     shutil.copy(SEED, DB)
@@ -49,6 +52,12 @@ def _nfl_db_needs_reseed():
 if not os.path.exists(NFL_DB) or _nfl_db_needs_reseed():
     os.makedirs(os.path.dirname(os.path.abspath(NFL_DB)), exist_ok=True)
     shutil.copy(NFL_SEED, NFL_DB)
+
+if not os.path.exists(NBA_DB) and os.path.exists(NBA_SEED):
+    # The seed is a snapshot of everything stats.nba.com / ESPN gave us when it was built; the app then
+    # catches up new games itself. (If the seed is missing the NBA section simply stays "not ready".)
+    os.makedirs(os.path.dirname(os.path.abspath(NBA_DB)), exist_ok=True)
+    shutil.copy(NBA_SEED, NBA_DB)
 
 
 def _is_stale():

@@ -147,6 +147,7 @@ def fetch_live_scoreboard(date):
                 "game_pk": g["gamePk"],
                 "status": g["status"]["detailedState"],
                 "abstract_state": g["status"]["abstractGameState"],
+                "start_time": g.get("gameDate"),  # UTC ISO; the page shows it in the viewer's local time
                 "home_team_id": home["team"]["id"], "away_team_id": away["team"]["id"],
                 "home_name": home["team"]["name"], "away_name": away["team"]["name"],
                 "home_score": home.get("score"), "away_score": away.get("score"),

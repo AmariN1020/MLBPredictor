@@ -7,25 +7,18 @@
 <link rel="icon" href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 100 100%22><text y=%22.9em%22 font-size=%2290%22>&#9918;</text></svg>">
 <style>
   :root {
-    --bg: #f5f6f8; --surface: #ffffff; --surface-2: #f0f2f5; --text: #0f172a; --text-2: #475569; --text-3: #94a3b8;
-    --border: #e4e7ec; --accent: #2563eb; --accent-soft: #e8efff; --good: #15803d; --good-soft: #e3f5ea;
-    --bad: #dc2626; --bad-soft: #fdeaea; --warn: #b45309; --warn-soft: #fdf1dc;
-    --shadow: 0 1px 2px rgba(15,23,42,.05), 0 6px 20px rgba(15,23,42,.05);
-    --shadow-lg: 0 10px 40px rgba(15,23,42,.18); --r: 16px; --r-sm: 10px;
+    --bg: #f5f7fa; --surface: #ffffff; --surface-2: #eff2f6; --text: #14181f; --text-2: #4a5362; --text-3: #8a93a1;
+    --border: #e1e6ed; --accent: #1473e6; --accent-soft: #e6f0fc; --good: #138a4b; --good-soft: #e1f5ea;
+    --bad: #d93f3f; --bad-soft: #fcebeb; --warn: #b45f06; --warn-soft: #fcf0dc;
+    --shadow: 0 1px 2px rgba(20,24,31,.04), 0 4px 14px rgba(20,24,31,.04);
+    --shadow-lg: 0 8px 28px rgba(20,24,31,.12); --r: 14px; --r-sm: 10px;
   }
-  @media (prefers-color-scheme: dark) {
-    :root:not([data-theme="light"]) {
-      --bg: #0a0e16; --surface: #121826; --surface-2: #1a2233; --text: #e8ecf4; --text-2: #a3aec2; --text-3: #6b7689;
-      --border: #222b3d; --accent: #6b9bff; --accent-soft: #182648; --good: #4ade80; --good-soft: #10281a;
-      --bad: #f87171; --bad-soft: #341518; --warn: #fbbf24; --warn-soft: #33270f;
-      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3); --shadow-lg: 0 10px 40px rgba(0,0,0,.6);
-    }
-  }
+  /* Dark mode is a soft neutral graphite (not navy), and only switches on when chosen with the toggle. */
   :root[data-theme="dark"] {
-    --bg: #0a0e16; --surface: #121826; --surface-2: #1a2233; --text: #e8ecf4; --text-2: #a3aec2; --text-3: #6b7689;
-    --border: #222b3d; --accent: #6b9bff; --accent-soft: #182648; --good: #4ade80; --good-soft: #10281a;
-    --bad: #f87171; --bad-soft: #341518; --warn: #fbbf24; --warn-soft: #33270f;
-    --shadow: 0 1px 2px rgba(0,0,0,.4), 0 6px 20px rgba(0,0,0,.3); --shadow-lg: 0 10px 40px rgba(0,0,0,.6);
+    --bg: #17191d; --surface: #202328; --surface-2: #2a2e35; --text: #eef0f3; --text-2: #b4bac6; --text-3: #7e8794;
+    --border: #353a43; --accent: #55a8ff; --accent-soft: #223347; --good: #4cc37f; --good-soft: #1b3326;
+    --bad: #f27474; --bad-soft: #3a2224; --warn: #f0b24a; --warn-soft: #382d1a;
+    --shadow: 0 1px 2px rgba(0,0,0,.25), 0 4px 14px rgba(0,0,0,.18); --shadow-lg: 0 8px 28px rgba(0,0,0,.4);
   }
   * { box-sizing: border-box; }
   html { -webkit-text-size-adjust: 100%; }
@@ -33,15 +26,14 @@
     font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, Arial, sans-serif; }
   button { font: inherit; color: inherit; cursor: pointer; }
   h1, h2, h3, h4, p { margin: 0; }
-  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 20px; }
+  .wrap { max-width: 1240px; margin: 0 auto; padding: 0 24px; }
 
-  /* ---------- NFL sidebar (only shown when there's room beside the centered .wrap) ---------- */
-  .sidebar { position: fixed; top: 84px; left: calc(50vw + 564px); width: 300px;
-    max-height: calc(100vh - 104px); overflow-y: auto; display: none; }
-  @media (min-width: 1500px) { .sidebar.nfl-only { display: block; } }
+  /* ---------- home layout: main column + right rail ---------- */
+  .home-grid { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 28px; align-items: start; }
+  .rail { min-width: 0; }
   .sb-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow);
     padding: 14px 16px; margin-bottom: 16px; }
-  .sb-card h3 { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-2); margin-bottom: 10px; }
+  .sb-card h3 { font-size: .78rem; text-transform: uppercase; letter-spacing: .07em; color: var(--text-2); margin-bottom: 8px; }
   .sb-news-item { display: block; padding: 8px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
   .sb-news-item:last-child { border-bottom: 0; }
   .sb-news-item .h { font-size: .84rem; font-weight: 700; line-height: 1.3; }
@@ -57,22 +49,79 @@
   .sb-empty { font-size: .8rem; color: var(--text-3); padding: 4px 0; }
   .sb-more { display: block; text-align: center; font-size: .78rem; color: var(--accent); margin-top: 8px; text-decoration: none; }
 
+  /* news rows with thumbnails (right rail) */
+  .rn { display: flex; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); text-decoration: none; color: inherit; }
+  .rn:last-child { border-bottom: 0; }
+  .rn .thumb { position: relative; flex: 0 0 96px; aspect-ratio: 16 / 9; border-radius: 7px; overflow: hidden; background: var(--surface-2); }
+  .rn .thumb img, .side-story .thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .rn .h { font-size: .84rem; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .rn:hover .h { color: var(--accent); }
+  .rn .t { font-size: .72rem; color: var(--text-3); margin-top: 3px; }
+  .play { position: absolute; inset: 0; display: grid; place-items: center; }
+  .play span { width: 28px; height: 28px; border-radius: 50%; background: rgba(10,12,16,.62); color: #fff; display: grid; place-items: center;
+    font-size: .7rem; padding-left: 2px; }
+  .src { font-size: .7rem; color: var(--text-3); margin-top: 10px; }
+
   /* ---------- top bar ---------- */
-  .topbar { position: sticky; top: 0; z-index: 20; background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(10px); border-bottom: 1px solid var(--border); }
-  .topbar .wrap { display: flex; align-items: center; gap: 24px; height: 64px; }
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--surface); border-bottom: 1px solid var(--border);
+    border-top: 3px solid var(--accent); }
+  .topbar .wrap { display: flex; align-items: center; gap: 22px; height: 58px; }
   .brand { display: flex; align-items: center; gap: 10px; font-weight: 800; letter-spacing: -.01em; font-size: 1.05rem; white-space: nowrap; }
   .brand .mark { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: #fff;
     display: grid; place-items: center; font-size: 1rem; }
-  .tabs { display: flex; gap: 4px; flex: 1; overflow-x: auto; scrollbar-width: none; }
+  .tabs { display: flex; gap: 2px; flex: 1; overflow-x: auto; scrollbar-width: none; align-self: stretch; }
   .tabs::-webkit-scrollbar { display: none; }
-  .tab { background: none; border: 0; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: .92rem;
+  .tab { background: none; border: 0; padding: 0 14px; border-radius: 0; font-weight: 600; font-size: .92rem;
     color: var(--text-2); white-space: nowrap; }
   .tab:hover { color: var(--text); background: var(--surface-2); }
-  .tab.active { color: var(--accent); background: var(--accent-soft); }
+  .tab.active { color: var(--text); box-shadow: inset 0 -3px 0 var(--accent); }
   .icon-btn { background: var(--surface); border: 1px solid var(--border); width: 36px; height: 36px; border-radius: 10px;
     display: grid; place-items: center; font-size: 1rem; }
   .icon-btn:hover { border-color: var(--accent); }
+
+  /* ---------- scoreboard strip ---------- */
+  .ticker { background: var(--surface); border-bottom: 1px solid var(--border); }
+  .ticker .wrap { display: flex; align-items: stretch; padding: 0 24px; }
+  .tk-track { display: flex; overflow-x: auto; scroll-behavior: smooth; scrollbar-width: none; flex: 1; min-width: 0; }
+  .tk-track::-webkit-scrollbar { display: none; }
+  .tk-game { flex: 0 0 auto; width: 188px; padding: 9px 14px 10px; border: 0; border-left: 1px solid var(--border); background: none;
+    text-align: left; cursor: pointer; }
+  .tk-game:first-child { border-left: 0; padding-left: 0; }
+  .tk-game:hover { background: var(--surface-2); }
+  .tk-status { font-size: .68rem; font-weight: 700; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; margin-bottom: 4px;
+    display: flex; align-items: center; gap: 6px; white-space: nowrap; }
+  .tk-status.live { color: var(--bad); }
+  .tk-row { display: flex; align-items: center; gap: 8px; height: 24px; }
+  .tk-row img { width: 20px; height: 20px; object-fit: contain; flex-shrink: 0; }
+  .tk-row .tk-dot { width: 20px; height: 20px; border-radius: 50%; color: #fff; font-size: .48rem; font-weight: 800;
+    display: grid; place-items: center; flex-shrink: 0; }
+  .tk-row .tn { flex: 1; min-width: 0; font-size: .82rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tk-row .ts { font-weight: 800; font-size: .88rem; font-variant-numeric: tabular-nums; }
+  .tk-row.lose .tn, .tk-row.lose .ts { color: var(--text-3); font-weight: 600; }
+  .tk-arrow { flex: 0 0 30px; border: 0; background: var(--surface); color: var(--text-2); font-size: 1.3rem; }
+  .tk-arrow:hover { color: var(--accent); background: var(--surface-2); }
+
+  /* ---------- lead story + side stories ---------- */
+  .hero-grid { display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); gap: 16px; }
+  .hero-lead { position: relative; display: block; border-radius: var(--r); overflow: hidden; min-height: 380px;
+    background: var(--surface-2); color: #fff; text-decoration: none; box-shadow: var(--shadow); }
+  .hero-lead img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; transition: transform .5s; }
+  .hero-lead:hover img { transform: scale(1.03); }
+  .hero-lead::after { content: ""; position: absolute; inset: 0;
+    background: linear-gradient(to top, rgba(10,12,16,.9) 0%, rgba(10,12,16,.5) 42%, rgba(10,12,16,0) 72%); }
+  .hero-text { position: absolute; z-index: 2; left: 0; right: 0; bottom: 0; padding: 22px 24px; }
+  .hero-kicker { font-size: .7rem; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; opacity: .85; margin-bottom: 8px; }
+  .hero-text h2 { font-size: 1.6rem; line-height: 1.18; letter-spacing: -.015em; font-weight: 800; text-wrap: balance; }
+  .hero-text p { margin-top: 8px; font-size: .92rem; opacity: .88; max-width: 54ch; display: -webkit-box;
+    -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .hero-side { display: flex; flex-direction: column; gap: 12px; }
+  .side-story { flex: 1; display: flex; gap: 12px; align-items: center; padding: 10px; background: var(--surface);
+    border: 1px solid var(--border); border-radius: var(--r); text-decoration: none; color: inherit; box-shadow: var(--shadow); }
+  .side-story:hover { border-color: var(--accent); }
+  .side-story .thumb { position: relative; flex: 0 0 124px; aspect-ratio: 16 / 9; border-radius: 8px; overflow: hidden; background: var(--surface-2); }
+  .side-story .h { font-size: .9rem; font-weight: 700; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .side-story .t { font-size: .72rem; color: var(--text-3); margin-top: 4px; }
+
 
   /* ---------- page structure ---------- */
   main { padding: 32px 0 24px; }
@@ -83,6 +132,11 @@
   h2 { font-size: 1.15rem; letter-spacing: -.01em; }
   .section { margin-top: 40px; }
   .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 14px; }
+  .section-head h2 { display: flex; align-items: center; gap: 10px; font-weight: 800; }
+  .section-head h2::before { content: ""; width: 4px; height: 1.05em; border-radius: 2px; background: var(--accent); flex-shrink: 0; }
+  .home-main .page-head h1 { font-size: 1.5rem; }
+  .home-main .page-head { margin-bottom: 18px; }
+  .home-main .page-head .lede { font-size: .92rem; }
   .muted { color: var(--text-2); } .faint { color: var(--text-3); }
   .small { font-size: .85rem; }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px; }
@@ -258,7 +312,63 @@
 
   footer { border-top: 1px solid var(--border); margin-top: 56px; padding: 26px 0 40px; color: var(--text-3); font-size: .82rem; }
 
+  @media (max-width: 900px) { .brand span.t { display: none; } }
+
+  /* ---------- NBA + news additions ---------- */
+  .mkt-row { display: flex; flex-wrap: wrap; gap: 6px 12px; font-size: .76rem; color: var(--text-2); margin-top: 10px; padding-top: 9px;
+    border-top: 1px dashed var(--border); }
+  .mkt-row b { color: var(--text); font-weight: 700; }
+  .dual { margin: 8px 0 4px; } .dual .row { display: flex; align-items: center; gap: 8px; font-size: .68rem; color: var(--text-3); margin: 3px 0; }
+  .dual .row .lab { width: 50px; flex-shrink: 0; text-transform: uppercase; letter-spacing: .04em; font-weight: 700; }
+  .dual .track { flex: 1; height: 6px; background: var(--surface-2); border-radius: 4px; overflow: hidden; }
+  .dual .track span { display: block; height: 100%; border-radius: 4px; }
+  .badge.disagree { background: var(--warn-soft); color: var(--warn); }
+  .callout { background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 25%, transparent); border-radius: var(--r-sm);
+    padding: 12px 14px; font-size: .88rem; color: var(--text); line-height: 1.5; }
+  .callout b { font-weight: 700; }
+  .nba-logo { width: 34px; height: 34px; object-fit: contain; flex-shrink: 0; }
+  .score-big { font-size: 1.3rem; font-weight: 800; font-variant-numeric: tabular-nums; }
+  .win { font-weight: 800; } .lose-dim { color: var(--text-3); }
+  .bars { display: grid; gap: 8px; }
+  .bar-row { display: grid; grid-template-columns: 74px 1fr 52px; gap: 10px; align-items: center; font-size: .82rem; }
+  .bar-row .track { height: 10px; background: var(--surface-2); border-radius: 6px; overflow: hidden; }
+  .bar-row .track span { display: block; height: 100%; background: var(--accent); border-radius: 6px; }
+  .bar-row .v { text-align: right; font-weight: 700; font-variant-numeric: tabular-nums; }
+  .chip.on-toggle.off { opacity: .6; }
+  .tbl td.num, .tbl th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .price { font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .newsbar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+  .newsbar .chips { margin: 0; flex: 1; }
+  .newsbar input { font: inherit; padding: 9px 13px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    min-width: 220px; }
+  .news-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 16px; }
+  .news-card { display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--border); border-radius: var(--r);
+    overflow: hidden; text-decoration: none; color: inherit; box-shadow: var(--shadow); transition: transform .15s, border-color .15s; }
+  .news-card:hover { transform: translateY(-2px); border-color: var(--accent); }
+  .news-card .im { position: relative; aspect-ratio: 16 / 9; background: var(--surface-2); }
+  .news-card .im img { width: 100%; height: 100%; object-fit: cover; display: block; }
+  .news-card .body { padding: 13px 15px 15px; display: flex; flex-direction: column; gap: 6px; flex: 1; }
+  .news-card.noimg { border-top: 3px solid var(--accent); }
+  .news-card .meta { display: flex; gap: 8px; align-items: center; font-size: .7rem; color: var(--text-3); flex-wrap: wrap; }
+  .news-card h3 { font-size: .98rem; line-height: 1.3; font-weight: 700; }
+  .news-card p { font-size: .84rem; color: var(--text-2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+  .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .66rem; font-weight: 800; letter-spacing: .05em; background: var(--surface-2); color: var(--text-2); }
+  .tag.mlb { background: #e5eefc; color: #1b4fa8; } .tag.nfl { background: #e3f3e8; color: #17703a; } .tag.nba { background: #fdece0; color: #b4500d; }
+
+  @media (max-width: 1060px) {
+    .home-grid { grid-template-columns: minmax(0, 1fr); }
+    .hero-grid { grid-template-columns: minmax(0, 1fr); }
+    .hero-lead { min-height: 300px; }
+    .hero-side { flex-direction: row; }
+    .side-story { flex-direction: column; align-items: stretch; }
+    .side-story .thumb { flex: none; width: 100%; }
+  }
   @media (max-width: 640px) {
+    .hero-side { flex-direction: column; }
+    .side-story { flex-direction: row; align-items: center; }
+    .side-story .thumb { flex: 0 0 110px; width: auto; }
+    .hero-text h2 { font-size: 1.25rem; } .hero-text { padding: 16px 16px; } .hero-lead { min-height: 260px; }
+    .tk-game { width: 160px; } .ticker .wrap { padding: 0 14px; } .tk-arrow { display: none; }
     .wrap { padding: 0 14px; } h1 { font-size: 1.5rem; } .topbar .wrap { gap: 10px; }
     .brand span.t { display: none; } main { padding-top: 22px; }
     .datenav .label { min-width: 110px; } .pcols { grid-template-columns: 1fr; }
@@ -271,28 +381,42 @@
 <header class="topbar">
   <div class="wrap">
     <div class="brand"><div class="mark">&#9918;</div><span class="t">GametimePicks</span></div>
-    <div class="seg" id="sportSwitch" style="margin-right:4px;"><button data-sport="mlb" class="on">MLB</button><button data-sport="nfl">NFL</button></div>
+    <div class="seg" id="sportSwitch" style="margin-right:4px;"><button data-sport="mlb" class="on">MLB</button><button data-sport="nfl">NFL</button><button data-sport="nba">NBA</button></div>
     <nav class="tabs" id="tabs">
-      <button class="tab active" data-page="today">Today</button>
+      <button class="tab active" data-page="today">Home</button>
       <button class="tab" data-page="record">Track record</button>
       <button class="tab" data-page="teams">Teams</button>
       <button class="tab" data-page="live">Live scores</button>
-      <button class="tab nfl-only" data-page="injuries" style="display:none">Injuries</button>
-      <button class="tab nfl-only" data-page="props" style="display:none">Props</button>
+      <button class="tab nflnba-only" data-page="injuries" style="display:none">Injuries</button>
+      <button class="tab nflnba-only" data-page="props" style="display:none">Props</button>
+      <button class="tab" data-page="news">News</button>
     </nav>
     <button class="icon-btn" id="themeBtn" title="Switch light / dark" aria-label="Switch light or dark mode">&#9680;</button>
   </div>
 </header>
 
+<!-- scoreboard strip: today's games, live-updating; hidden when there is nothing to show -->
+<div class="ticker" id="ticker" style="display:none">
+  <div class="wrap">
+    <button class="tk-arrow" id="tkPrev" aria-label="Scroll scores left">&#8249;</button>
+    <div class="tk-track" id="tkTrack"></div>
+    <button class="tk-arrow" id="tkNext" aria-label="Scroll scores right">&#8250;</button>
+  </div>
+</div>
+
 <main class="wrap">
   <!-- ================= TODAY ================= -->
   <section class="page active" id="page-today">
-    <div class="page-head">
+   <div class="home-grid">
+    <div class="home-main">
+    <div id="newsHero" style="display:none"></div>
+
+    <div class="page-head" style="margin-top:28px">
       <div>
         <h1 id="todayTitle">Today's picks</h1>
-        <p class="lede">Who is most likely to win each game, based on how the teams have played and who is pitching.</p>
+        <p class="lede" id="todayLede">Who is most likely to win each game, based on how the teams have played and who is pitching.</p>
       </div>
-      <div class="datenav mlb-only">
+      <div class="datenav mlbnba-only">
         <button id="prevDay" aria-label="Previous day">&#8249;</button>
         <div class="label" id="dateLabel">&ndash;</div>
         <button id="nextDay" aria-label="Next day">&#8250;</button>
@@ -336,6 +460,29 @@
         <div class="pick-list" id="pickAnswer"></div>
       </div>
     </div>
+    </div><!-- /home-main -->
+
+    <aside class="rail" id="homeRail">
+      <div class="sb-card" id="newsCard" style="display:none">
+        <h3>Latest news</h3>
+        <div id="newsList"></div>
+        <div class="src">News from ESPN &middot; see the News tab for more</div>
+      </div>
+      <div class="sb-card nflnba-only" style="display:none">
+        <h3 id="sbOddsTitle">This week's odds</h3>
+        <div id="sbOdds"><div class="sb-empty">Loading…</div></div>
+      </div>
+      <div class="sb-card nflnba-only" style="display:none">
+        <h3>Injury watch</h3>
+        <div id="sbInjuries"><div class="sb-empty">Loading…</div></div>
+        <a class="sb-more" href="#" onclick="showPage('injuries');return false;">See full report &rsaquo;</a>
+      </div>
+      <div class="sb-card nflnba-only" style="display:none">
+        <h3>Trade rumors</h3>
+        <div id="sbTrades"><div class="sb-empty">Loading…</div></div>
+      </div>
+    </aside>
+   </div><!-- /home-grid -->
   </section>
 
   <!-- ================= TRACK RECORD ================= -->
@@ -372,6 +519,7 @@
 
   <!-- ================= NFL INJURIES ================= -->
   <section class="page" id="page-injuries">
+    <div class="nfl-only" id="nflInjuriesWrap" style="display:none">
     <div class="page-head"><div><h1>Injuries</h1>
       <p class="lede">This week's official injury report for skill positions. <span id="injuryWeek" class="faint"></span></p></div></div>
     <div class="chips" id="injuryPosFilter">
@@ -382,10 +530,23 @@
       <button class="chip" data-pos="TE">TE</button>
     </div>
     <div id="injuryBody" style="margin-top:14px"><div class="skeleton"></div></div>
+  </div>
+    <div class="nba-only" id="nbaInjuriesWrap" style="display:none">
+      <div class="page-head"><div><h1>Injuries</h1>
+        <p class="lede">Everyone on the NBA injury report, with how much of their team's rotation they are. <span id="nbaInjUpdated" class="faint"></span></p></div></div>
+      <div class="chips" id="nbaInjFilter">
+        <button class="chip on" data-f="all">All</button>
+        <button class="chip" data-f="Out">Out</button>
+        <button class="chip" data-f="Day-To-Day">Day-to-day</button>
+        <button class="chip" data-f="rotation">Rotation players only</button>
+      </div>
+      <div id="nbaInjBody" style="margin-top:14px"><div class="skeleton"></div></div>
+    </div>
   </section>
 
   <!-- ================= NFL PROPS ================= -->
   <section class="page" id="page-props">
+    <div class="nfl-only" id="nflPropsWrap" style="display:none">
     <div class="page-head"><div><h1>Player props</h1>
       <p class="lede">DraftKings' lines for this week's games next to what our model projects. <span id="propsUpdated" class="faint"></span></p></div></div>
     <div class="chips" id="propsFilter">
@@ -400,35 +561,52 @@
       "+EV"). "Lean" is just our model's view of that line &mdash; the book's number already reflects the market, so treat it as a second opinion, not a pick.
       Our rushing/receiving yardage numbers tend to run higher than the book's (players who record no stat in a game have no row, so those zero-yard games drop out of the averages) &mdash; weigh Under leans a bit more than Over leans. Players with fewer than 3 games this season are skipped, and a &#9888; marks lines where our number is far from the book's &mdash; usually the book
       knows about a role change or injury we don't. Props are picked up automatically each week as books post them.</p>
+  </div>
+    <div class="nba-only" id="nbaPropsWrap" style="display:none">
+      <div class="page-head"><div><h1>Player props</h1>
+        <p class="lede">DraftKings' lines <b>and prices</b> next to our projection for upcoming games. <span id="nbaPropsUpdated" class="faint"></span></p></div></div>
+      <div id="nbaPropsBacktest" class="card" style="display:none"></div>
+      <div class="ask" style="margin-top:14px"><input type="text" id="nbaPropSearch" placeholder="Search a player or team&hellip;" autocomplete="off"></div>
+      <div class="chips" id="nbaPropsFilter">
+        <button class="chip on" data-grp="ALL">All</button>
+        <button class="chip" data-grp="points">Points</button>
+        <button class="chip" data-grp="rebounds">Rebounds</button>
+        <button class="chip" data-grp="assists">Assists</button>
+        <button class="chip" data-grp="threes">3-pointers</button>
+        <button class="chip" data-grp="combo">Combos</button>
+        <button class="chip" data-grp="defense">Steals/Blocks</button>
+        <button class="chip on-toggle" id="nbaHideFlagged" data-toggle="1">Hide flagged lines</button>
+      </div>
+      <div id="nbaPropsBody" style="margin-top:14px"><div class="skeleton"></div></div>
+      <p class="small faint" style="margin-top:12px">"Chance over" is our honest estimate: the sportsbook's own price, nudged by our projection in proportion to how
+        much the projection has actually helped (so far, only a little). "Break-even" is the chance you need to win at that price. Flagged lines (&#9888;) are
+        ones where our number is far from the book's, usually because the book knows about a role or injury change we don't. Not betting advice.</p>
+    </div>
+  </section>
+
+  <!-- ================= NEWS ================= -->
+  <section class="page" id="page-news">
+    <div class="page-head"><div><h1>News</h1>
+      <p class="lede">The latest headlines across MLB, NFL and NBA &mdash; ESPN, Yahoo Sports and the outlets it carries. Refreshed every few minutes. <span id="newsCount" class="faint"></span></p></div></div>
+    <div class="newsbar">
+      <div class="chips" id="newsSport">
+        <button class="chip on" data-s="all">All</button><button class="chip" data-s="mlb">MLB</button>
+        <button class="chip" data-s="nfl">NFL</button><button class="chip" data-s="nba">NBA</button>
+      </div>
+      <input type="text" id="newsSearch" placeholder="Search headlines&hellip;" autocomplete="off">
+    </div>
+    <div class="news-grid" id="newsGrid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+    <div style="text-align:center;margin-top:18px"><button class="btn" id="newsMore" style="display:none;width:auto">Show more</button></div>
   </section>
 </main>
-
-<aside class="sidebar nfl-only" id="nflSidebar" style="display:none">
-  <div class="sb-card">
-    <h3>This week's odds</h3>
-    <div id="sbOdds"><div class="sb-empty">Loading…</div></div>
-  </div>
-  <div class="sb-card">
-    <h3>Injury watch</h3>
-    <div id="sbInjuries"><div class="sb-empty">Loading…</div></div>
-    <a class="sb-more" href="#" onclick="showPage('injuries');return false;">See full report &rsaquo;</a>
-  </div>
-  <div class="sb-card">
-    <h3>Trade rumors</h3>
-    <div id="sbTrades"><div class="sb-empty">Loading…</div></div>
-  </div>
-  <div class="sb-card">
-    <h3>Latest news</h3>
-    <div id="sbNews"><div class="sb-empty">Loading…</div></div>
-  </div>
-</aside>
 
 <footer>
   <div class="wrap">
     <div id="updated" style="margin-bottom:8px"></div>
     Predictions are statistical estimates for entertainment and information only &mdash; they are not guarantees and not
-    betting or financial advice. MLB data from statsapi.mlb.com; team logos from mlbstatic.com. Not affiliated with or
-    endorsed by Major League Baseball.
+    betting or financial advice. MLB data from statsapi.mlb.com; team logos from mlbstatic.com; news, NFL scores and NBA
+    lines from ESPN (DraftKings and other books); NBA stats from stats.nba.com; more headlines from Yahoo Sports. Not affiliated with or
+    endorsed by Major League Baseball, the NFL, the NBA, or ESPN.
   </div>
 </footer>
 
@@ -475,26 +653,29 @@ function showPage(name) {
   window.scrollTo({ top: 0 });
   if (name === 'teams' && SPORT === 'mlb' && !teamsLoaded) { teamsLoaded = true; loadTeams(); }
   if (name === 'teams' && SPORT === 'nfl' && !NFL_LOADED.teams) { NFL_LOADED.teams = true; loadNflTeams(); }
+  if (name === 'teams' && SPORT === 'nba' && !NBA_LOADED.teams) { NBA_LOADED.teams = true; loadNbaTeams(); }
+  if (name === 'news') loadNews();
   if (name === 'live') {
     // Always rebuild the interval (rather than just "start if none running") -- if the
     // sport was switched while already sitting on this page, a stale interval would
     // otherwise keep calling the OTHER sport's load function every 20s forever.
     if (livePoll) { clearInterval(livePoll); livePoll = null; }
-    const loadFn = SPORT === 'mlb' ? loadLive : loadNflLive;
+    const loadFn = SPORT === 'mlb' ? loadLive : SPORT === 'nfl' ? loadNflLive : loadNbaLive;
     loadFn();
     livePoll = setInterval(loadFn, 20000);
   } else if (livePoll) { clearInterval(livePoll); livePoll = null; }
   if (name === 'injuries' && SPORT === 'nfl' && !NFL_LOADED.injuries) { NFL_LOADED.injuries = true; loadNflInjuries(); }
   if (name === 'props' && SPORT === 'nfl') loadNflProps();
+  if (name === 'injuries' && SPORT === 'nba') loadNbaInjuries();
+  if (name === 'props' && SPORT === 'nba') loadNbaProps();
 }
 $('tabs').addEventListener('click', e => { const b = e.target.closest('.tab'); if (b) showPage(b.dataset.page); });
 
-/* theme toggle (remembers the choice; otherwise follows the device setting) */
+/* theme toggle (light by default; remembers the choice once you pick one) */
 (function () {
   try { const t = localStorage.getItem('theme'); if (t) document.documentElement.dataset.theme = t; } catch (e) {}
   $('themeBtn').addEventListener('click', () => {
-    const cur = document.documentElement.dataset.theme ||
-      (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+    const cur = document.documentElement.dataset.theme || 'light';
     const next = cur === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = next;
     try { localStorage.setItem('theme', next); } catch (e) {}
@@ -598,12 +779,13 @@ function renderDay(date) {
   }
 }
 function shiftDay(n) {
+  if (SPORT === 'nba') { shiftNbaDay(n); return; }
   const d = new Date(selected + 'T12:00:00'); d.setDate(d.getDate() + n);
   selected = d.toISOString().slice(0, 10); renderDay(selected);
 }
 $('prevDay').onclick = () => shiftDay(-1);
 $('nextDay').onclick = () => shiftDay(1);
-$('todayBtn').onclick = () => { selected = TODAY; renderDay(selected); };
+$('todayBtn').onclick = () => { if (SPORT === 'nba') { nbaGoToday(); return; } selected = TODAY; renderDay(selected); };
 
 async function loadGames() {
   const data = await getJSON('/api/games');
@@ -664,8 +846,8 @@ async function askPicks(q) {
       box.innerHTML = `<div class="pick-note">${data.message || 'No picks found.'}</div>`;
     } else {
       box.innerHTML = `<div class="pick-note">${data.message}</div>` + data.picks.map((p, i) => {
-        const title = data.mode === 'prop' ? `${p.player} <span class="faint" style="font-weight:400">(${p.team})</span>` : p.pick;
-        const sub = data.mode === 'prop' ? p.detail : `${p.matchup} · ${p.date}`;
+        const title = data.mode === 'prop' ? `${esc(p.player)} <span class="faint" style="font-weight:400">(${esc(p.team)})</span>` : esc(p.pick);
+        const sub = data.mode === 'prop' ? esc(p.detail) : `${esc(p.matchup)} · ${esc(p.date)}${p.detail ? ' · ' + esc(p.detail) : ''}`;
         return `<div class="pick-row"><div class="pick-rank">${i + 1}</div>
           <div class="pick-info"><div class="t">${title}</div><div class="s">${sub}</div></div>
           <div class="pick-pct">${pct(p.probability, 0)}</div></div>`;
@@ -677,6 +859,13 @@ async function askPicks(q) {
 $('pickBtn').onclick = () => askPicks();
 $('pickQuery').addEventListener('keydown', e => { if (e.key === 'Enter') askPicks(); });
 const CHIP_SETS = {
+  nba: [
+    ['Top picks tonight', 'best nba picks tonight'], ['Best upset', 'best nba upset tonight'],
+    ['Model vs Vegas', 'where is the model different from vegas tonight'], ['Best props tonight', 'best nba props tonight'],
+    ['Points props', 'best nba points props tonight'], ['Rebounds props', 'best nba rebounds props tonight'],
+    ['Assists props', 'best nba assists props tonight'], ['3-pointers props', 'best nba threes props tonight'],
+    ['PRA props', 'best nba pra props tonight'],
+  ],
   mlb: [
     ['Top 3 teams today', '3 best picks for today'], ['Best upset', 'best upset today'],
     ['2+ hits', '3 best chance for 2+ hits today'], ['Home run', '3 best chance for a home run today'],
@@ -694,6 +883,7 @@ const CHIP_SETS = {
   ],
 };
 const CHAT_PLACEHOLDERS = {
+  nba: 'Try "best nba props tonight" or "will Jokic get 12 rebounds"',
   mlb: 'Try "best chance for a home run today"',
   nfl: 'Try "best nfl props this week" or "will Gibbs run for 80+ yards"',
 };
@@ -1108,7 +1298,7 @@ async function loadNflSidebar() {
   try {
     data = await getJSON('/api/nfl/sidebar');
   } catch (e) {
-    ['sbOdds', 'sbInjuries', 'sbTrades', 'sbNews'].forEach(id =>
+    ['sbOdds', 'sbInjuries', 'sbTrades'].forEach(id =>
       $(id).innerHTML = '<div class="sb-empty">Couldn’t load.</div>');
     return;
   }
@@ -1121,14 +1311,10 @@ async function loadNflSidebar() {
   `).join('') : '<div class="sb-empty">Nothing notable right now.</div>';
 
   $('sbTrades').innerHTML = data.trades.length ? data.trades.map(t => `
-    <a class="sb-news-item" href="${t.link}" target="_blank" rel="noopener">
-      <div class="h">${t.headline}</div><div class="t">${timeAgo(t.published)}</div></a>
+    <a class="sb-news-item" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener">
+      <div class="h">${esc(t.headline)}</div><div class="t">${timeAgo(t.published)}</div></a>
   `).join('') : '<div class="sb-empty">No trade news right now.</div>';
 
-  $('sbNews').innerHTML = data.news.length ? data.news.map(n => `
-    <a class="sb-news-item" href="${n.link}" target="_blank" rel="noopener">
-      <div class="h">${n.headline}</div><div class="t">${timeAgo(n.published)}</div></a>
-  `).join('') : '<div class="sb-empty">No news right now.</div>';
 }
 document.getElementById('injuryPosFilter').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
@@ -1295,11 +1481,19 @@ async function loadNflLive() {
 }
 async function loadForSport() {
   renderPickChips();
+  loadTicker();
+  loadMedia();
   if (SPORT === 'mlb') {
     $('gameGrid').classList.add('game-grid');
     loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
     loadRecord().then(() => renderDay(selected)).catch(() => {});
     if (!teamsLoaded) { teamsLoaded = true; loadTeams(); }
+  } else if (SPORT === 'nba') {
+    $('todayTitle').textContent = 'Loading…';
+    loadNbaGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
+    loadNbaRecord().then(() => { if (NBA_GAMES.length) renderNbaDay(NBA_SELECTED || NBA_TODAY); }).catch(() => { $('recordBody').innerHTML = '<div class="card empty">Couldn’t load the track record — please refresh.</div>'; });
+    if (!NBA_LOADED.teams) { NBA_LOADED.teams = true; loadNbaTeams(); }
+    loadNbaSidebar();
   } else {
     $('todayTitle').textContent = 'Loading…';
     loadNflGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
@@ -1309,6 +1503,14 @@ async function loadForSport() {
   }
   document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
   document.querySelectorAll('.mlb-only').forEach(el => el.style.display = SPORT === 'mlb' ? '' : 'none');
+  document.querySelectorAll('.nba-only').forEach(el => el.style.display = SPORT === 'nba' ? '' : 'none');
+  document.querySelectorAll('.nflnba-only').forEach(el => el.style.display = SPORT === 'mlb' ? 'none' : '');
+  document.querySelectorAll('.mlbnba-only').forEach(el => el.style.display = SPORT === 'nfl' ? 'none' : '');
+  const LEDE = { mlb: 'Who is most likely to win each game, based on how the teams have played and who is pitching.',
+                 nfl: 'Who is most likely to win each game, based on how the teams have played so far this season.',
+                 nba: 'Who is most likely to win, with the sportsbook’s own numbers beside ours — and the reasons behind each pick.' };
+  $('todayLede').textContent = LEDE[SPORT];
+  if (SPORT === 'nfl') $('sbOddsTitle').textContent = 'This week’s odds';
 }
 document.getElementById('sportSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;
@@ -1322,6 +1524,606 @@ document.getElementById('sportSwitch').addEventListener('click', e => {
   // sport's stale content until you clicked away and back.
   showPage(SPORT === 'mlb' && ['#injuries', '#props'].includes(location.hash) ? 'today' : (location.hash || '#today').slice(1));
 });
+/* ==================== HOME: scoreboard strip, news, highlights ==================== */
+// Anything that arrives from a third-party feed is escaped before it goes into the page, and links /
+// image URLs must be https:// (so a feed can't smuggle in a javascript: link).
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const safeUrl = u => (typeof u === 'string' && /^https:\/\//i.test(u)) ? u : '';
+const safeId = id => (typeof id === 'string' && /^[\w-]{6,20}$/.test(id)) ? id : '';
+
+/* --- scoreboard strip --- */
+let tickerSeq = 0, tkPositionedFor = null;
+function tkTile(t) {
+  const row = r => `<div class="tk-row ${r.lose ? 'lose' : ''}">${r.icon}<span class="tn">${esc(r.name)}</span><span class="ts">${r.score == null ? '' : esc(r.score)}</span></div>`;
+  return `<button class="tk-game" data-go="${esc(t.go)}"><div class="tk-status ${t.live ? 'live' : ''}">${t.live ? '<span class="live-dot"></span>' : ''}${esc(t.status)}</div>${row(t.away)}${row(t.home)}</button>`;
+}
+function mlbTicker(games) {
+  return games.filter(g => !/postponed|cancel/i.test(g.status || '')).map(g => {
+    const live = g.abstract_state === 'Live', fin = g.abstract_state === 'Final', started = live || fin;
+    const status = live ? (`${g.inning_state || ''} ${g.inning_ordinal || ''}`.trim() || 'Live')
+      : fin ? 'Final'
+      : g.start_time ? new Date(g.start_time).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : (g.status || '');
+    const a = g.away_score, h = g.home_score;
+    const icon = id => `<img src="${logo(id)}" alt="" onerror="this.style.visibility='hidden'">`;
+    return { live, fin, status, go: 'mlb:' + g.game_pk,
+      away: { icon: icon(g.away_team_id), name: g.away_name, score: started ? a : null, lose: fin && a < h },
+      home: { icon: icon(g.home_team_id), name: g.home_name, score: started ? h : null, lose: fin && h < a } };
+  });
+}
+function nflTicker(games) {
+  return games.map(g => {
+    const live = g.state === 'in', fin = g.state === 'post', started = live || fin;
+    const dot = abbr => `<span class="tk-dot" style="background:${esc(nflColor(abbr))}">${esc(abbr)}</span>`;
+    const a = Number(g.away_score), h = Number(g.home_score);
+    return { live, fin, status: g.detail || '', go: 'nfl',
+      away: { icon: dot(g.away_team), name: g.away_name, score: started ? g.away_score : null, lose: fin && a < h },
+      home: { icon: dot(g.home_team), name: g.home_name, score: started ? g.home_score : null, lose: fin && h < a } };
+  });
+}
+async function loadTicker() {
+  const sport = SPORT, seq = ++tickerSeq;
+  let tiles = [];
+  try {
+    if (sport === 'mlb') tiles = mlbTicker((await getJSON('/api/live')).games || []);
+    else if (sport === 'nfl') { const d = await getJSON('/api/nfl/live'); tiles = d.available ? nflTicker(d.games || []) : []; }
+    else { const d = await getJSON('/api/nba/live'); tiles = d.available ? nbaTicker((d.games || []).slice().sort((a, b) => a.date.localeCompare(b.date))) : []; }
+  } catch (e) { return; }                                  // keep whatever is already showing
+  if (seq !== tickerSeq || sport !== SPORT) return;        // a newer request, or a sport switch, won the race
+  const box = $('ticker');
+  if (!tiles.length) { box.style.display = 'none'; return; }
+  box.style.display = '';
+  $('tkTrack').innerHTML = tiles.map(tkTile).join('');
+  if (tkPositionedFor !== sport) {                         // first paint for this sport: skip past finished games
+    tkPositionedFor = sport;
+    const i = tiles.findIndex(t => !t.fin);
+    $('tkTrack').scrollLeft = i > 0 ? i * 188 : 0;
+  }
+}
+$('tkTrack').addEventListener('click', e => {
+  const b = e.target.closest('.tk-game'); if (!b) return;
+  const [kind, pk] = b.dataset.go.split(':');
+  if (kind === 'mlb') {
+    const g = ALL_GAMES.find(x => String(x.game_pk) === pk);
+    if (g && g.available && !hasStarted(g)) { openGame(+pk); return; }
+  }
+  if (kind === 'nba') {
+    const g = NBA_GAMES.find(x => x.event_id === pk);
+    if (g && g.available) { openNbaGame(pk); return; }
+  }
+  showPage('live');
+});
+$('tkPrev').onclick = () => $('tkTrack').scrollBy({ left: -376 });
+$('tkNext').onclick = () => $('tkTrack').scrollBy({ left: 376 });
+setInterval(() => { if (!document.hidden) loadTicker(); }, 30000);
+
+/* --- news: lead story, side stories, right-rail list --- */
+const showable = s => safeUrl(s.link) && safeUrl(s.image);
+function renderStories(all) {
+  const articles = all.filter(s => !s.is_video && showable(s));
+  const lead = articles[0], side = articles.slice(1, 4);
+  const used = new Set([lead, ...side].filter(Boolean));
+  const rest = all.filter(s => !used.has(s) && showable(s)).slice(0, 8);
+
+  const hero = $('newsHero');
+  if (!lead) { hero.style.display = 'none'; hero.innerHTML = ''; }
+  else {
+    hero.style.display = '';
+    hero.innerHTML = `<div class="hero-grid" ${side.length ? '' : 'style="grid-template-columns:1fr"'}>
+      <a class="hero-lead" href="${esc(safeUrl(lead.link))}" target="_blank" rel="noopener">
+        <img src="${esc(safeUrl(lead.image))}" alt="">
+        <div class="hero-text"><div class="hero-kicker">ESPN &middot; ${esc(timeAgo(lead.published))}</div>
+          <h2>${esc(lead.headline)}</h2>${lead.description ? `<p>${esc(lead.description)}</p>` : ''}</div></a>
+      ${side.length ? `<div class="hero-side">${side.map(s => `
+        <a class="side-story" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">
+          <div class="thumb"><img loading="lazy" src="${esc(safeUrl(s.image))}" alt="" onerror="this.style.visibility='hidden'"></div>
+          <div><div class="h">${esc(s.headline)}</div><div class="t">${esc(timeAgo(s.published))}</div></div></a>`).join('')}</div>` : ''}
+    </div>`;
+  }
+  $('newsCard').style.display = rest.length ? '' : 'none';
+  $('newsList').innerHTML = rest.map(s => `
+    <a class="rn" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">
+      <div class="thumb"><img loading="lazy" src="${esc(safeUrl(s.image))}" alt="" onerror="this.style.visibility='hidden'">
+        ${s.is_video ? '<div class="play"><span>&#9654;</span></div>' : ''}</div>
+      <div><div class="h">${esc(s.headline)}</div><div class="t">${s.is_video ? 'Video &middot; ' : ''}${esc(timeAgo(s.published))}</div></div></a>`).join('');
+}
+
+async function loadMedia() {
+  const sport = SPORT;
+  let data;
+  try { data = await getJSON('/api/media/' + sport); } catch (e) { return; }
+  if (sport !== SPORT) return;
+  renderStories(data.stories || []);
+}
+
+/* ==================== NBA ==================== */
+let NBA_GAMES = [], NBA_TODAY = '', NBA_SELECTED = '', NBA_COLORS = {}, NBA_INJ = [], NBA_PROPS = [], NBA_REC = null, NBA_BACKTEST = null;
+let NBA_LOADED = { teams: false, sidebar: false };
+const NBA_NAME = {};
+const ESPN_LOGO = { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS: 'wsh' };
+const nbaLogoUrl = a => `https://a.espncdn.com/i/teamlogos/nba/500/${ESPN_LOGO[a] || String(a).toLowerCase()}.png`;
+const nbaLogo = (a, cls = 'nba-logo') => `<img class="${cls}" src="${nbaLogoUrl(a)}" alt="" onerror="this.style.visibility='hidden'">`;
+const nbaColor = a => NBA_COLORS[a] || '#64748b';
+const fmtPrice = p => (p === null || p === undefined) ? '–' : (p > 0 ? '+' + Math.round(p) : String(Math.round(p)));
+const signed = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : (v >= 0 ? '+' : '') + Number(v).toFixed(d);
+const NBA_FEAT = { elo_diff: 'Overall rating (Elo)', net_diff: 'Net rating', net_l10_diff: 'Recent form', efg_diff: 'Shooting efficiency',
+  tov_diff: 'Turnovers', orb_diff: 'Offensive rebounding', ftr_diff: 'Free throws', b2b_diff: 'Back-to-back', rest_diff: 'Rest days',
+  density_diff: 'Schedule congestion', miss_min_diff: 'Missing rotation (minutes)', miss_val_diff: 'Missing rotation (production)',
+  pace_diff: 'Pace', win_pct_diff: 'Win-loss record' };
+function nbaConf(p) {            // NBA favorites are routinely 65-80%, so the labels sit higher than baseball's
+  if (p >= 0.78) return { label: 'Heavy favorite', cls: 'c-strong' };
+  if (p >= 0.68) return { label: 'Strong pick', cls: 'c-solid' };
+  if (p >= 0.58) return { label: 'Lean', cls: 'c-lean' };
+  return { label: 'Toss-up', cls: 'c-toss' };
+}
+const startTime = iso => new Date(iso).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+
+/* ---------- home: picks for a day ---------- */
+async function loadNbaGames() {
+  const d = await getJSON('/api/nba/games');
+  if (!d.ready) {
+    $('featured').innerHTML = `<div class="card empty" style="grid-column:1/-1">NBA data is still loading — check back in a minute.</div>`;
+    $('gameGrid').innerHTML = '';
+    return;
+  }
+  NBA_COLORS = d.team_colors; NBA_GAMES = d.games; NBA_TODAY = d.today;
+  NBA_GAMES.forEach(g => { NBA_NAME[g.home_team] = g.home_name; NBA_NAME[g.away_team] = g.away_name; });
+  if (!NBA_SELECTED) NBA_SELECTED = NBA_TODAY;
+  if (d.updated) $('updated').textContent = 'NBA picks last updated ' + new Date(d.updated).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '.';
+  renderNbaDay(NBA_SELECTED);
+}
+
+function marketLine(g) {
+  const m = g.market || {}, bits = [];
+  if (m.spread) bits.push(`<span><b>${esc(m.spread)}</b></span>`);
+  if (m.total) bits.push(`<span>O/U <b>${esc(m.total)}</b></span>`);
+  if (m.home_ml != null && m.away_ml != null) bits.push(`<span>Moneyline <b>${fmtPrice(m.away_ml)}</b> / <b>${fmtPrice(m.home_ml)}</b></span>`);
+  return bits.length ? `<div class="mkt-row">${bits.join('')}<span class="faint">${esc(m.provider || 'DraftKings')}</span></div>` : '';
+}
+function nbaTeamRow(abbr, name, rec, prob, fav, score, dim) {
+  return `<div class="team ${fav ? 'fav' : ''}">${nbaLogo(abbr)}
+    <div class="info"><div class="nm">${esc(name)}</div><div class="meta">${esc(rec || '')}</div></div>
+    ${score !== undefined ? `<div class="score-big ${dim ? 'lose-dim' : ''}">${score}</div>` : (prob === null ? '' : `<div class="pct">${pct(prob)}</div>`)}</div>`;
+}
+function dualBars(g) {
+  const m = g.market || {};
+  if (m.prob_home == null) return `<div class="probbar"><span style="width:${((1 - g.home_win_prob) * 100).toFixed(1)}%;background:${nbaColor(g.away_team)}"></span><span style="width:${(g.home_win_prob * 100).toFixed(1)}%;background:${nbaColor(g.home_team)}"></span></div>`;
+  const track = (lab, ph) => `<div class="row"><span class="lab">${lab}</span><div class="track" style="display:flex"><span style="width:${((1 - ph) * 100).toFixed(1)}%;background:${nbaColor(g.away_team)}"></span><span style="width:${(ph * 100).toFixed(1)}%;background:${nbaColor(g.home_team)}"></span></div></div>`;
+  return `<div class="dual">${track('Model', g.home_win_prob)}${track('Market', m.prob_home)}</div>`;
+}
+function nbaBadges(g) {
+  const out = [], pr = g.profile || {};
+  const inj = [...(g.injuries.home || []), ...(g.injuries.away || [])].filter(p => p.status === 'Out').length;
+  if (pr.h_b2b || pr.a_b2b) out.push('<span class="badge b-neutral">Back-to-back</span>');
+  if (inj) out.push(`<span class="badge b-neutral">${inj} out</span>`);
+  if (g.market && g.market.value_side) out.push('<span class="badge disagree" title="The model and the sportsbook differ by 4+ points. Historically the sportsbook was right more often.">Model ≠ market</span>');
+  return out.join(' ');
+}
+function nbaGameCard(g) {
+  const click = `onclick="openNbaGame('${esc(g.event_id)}')"`;
+  const awayRec = g.away_record, homeRec = g.home_record;
+  if (g.state === 'in' || g.state === 'post') {
+    const live = g.state === 'in', fin = g.state === 'post';
+    const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${esc(g.detail || '')}</span>` : `<span class="badge b-neutral">Final</span>`;
+    return `<div class="game" ${click}><div class="game-top">${status}</div>
+      ${nbaTeamRow(g.away_team, g.away_name, awayRec, null, false, g.away_score, fin && g.away_score < g.home_score)}
+      ${nbaTeamRow(g.home_team, g.home_name, homeRec, null, false, g.home_score, fin && g.home_score < g.away_score)}
+      ${marketLine(g)}</div>`;
+  }
+  const when = `<span class="small faint">${startTime(g.start)}</span>`;
+  if (!g.available) {
+    return `<div class="game" ${click}><div class="game-top">${when}</div>
+      ${nbaTeamRow(g.away_team, g.away_name, awayRec, null, false)}${nbaTeamRow(g.home_team, g.home_name, homeRec, null, false)}
+      <div class="waiting">${esc(g.reason || '')}</div>${marketLine(g)}</div>`;
+  }
+  const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = nbaConf(favP);
+  return `<div class="game" ${click}>
+    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span>${when}</div>
+    ${nbaTeamRow(g.away_team, g.away_name, awayRec, 1 - hp, !favHome)}
+    ${dualBars(g)}
+    ${nbaTeamRow(g.home_team, g.home_name, homeRec, hp, favHome)}
+    <div class="game-foot"><span>Pick: <b>${esc(favHome ? g.home_name : g.away_name)}</b></span><span>${nbaBadges(g)}</span></div>
+    ${marketLine(g)}</div>`;
+}
+function nbaFeatCard(g, i) {
+  const favHome = g.home_win_prob >= 0.5, ab = favHome ? g.home_team : g.away_team, favP = favHome ? g.home_win_prob : 1 - g.home_win_prob;
+  const conf = nbaConf(favP), m = g.market || {};
+  const mk = m.prob_home == null ? '' : `<small style="display:block;color:var(--text-3);font-weight:600;font-size:.7rem">market ${pct(favHome ? m.prob_home : 1 - m.prob_home)}</small>`;
+  return `<div class="feat" style="--team:${nbaColor(ab)}" onclick="openNbaGame('${esc(g.event_id)}')">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i + 1}</span><span class="badge ${conf.cls}">${conf.label}</span></div>
+    <div class="pick-line">${nbaLogo(ab, 'nba-logo" style="width:52px;height:52px')}
+      <div><div class="pick-name">${esc(favHome ? g.home_name : g.away_name)}</div><div class="pick-sub">${favHome ? 'vs' : 'at'} ${esc(favHome ? g.away_name : g.home_name)}</div></div>
+      <div class="big-pct">${pct(favP)}<small>our chance to win</small>${mk}</div></div>
+    <div class="why">${esc(g.summary || '')}</div></div>`;
+}
+function nbaFinishedCard(r) {
+  const awayWon = r.away_score > r.home_score;
+  return `<div class="game" style="cursor:default"><div class="game-top"><span class="badge b-neutral">Final</span>
+      <span class="badge ${r.correct ? 'b-hit' : 'b-miss'}">${r.correct ? 'Pick hit' : 'Pick missed'}</span></div>
+    ${nbaTeamRow(r.away, r.away_name, '', null, false, r.away_score, !awayWon)}${nbaTeamRow(r.home, r.home_name, '', null, false, r.home_score, awayWon)}
+    <div class="game-foot"><span>Our pick: <b>${esc(r.pick)}</b> (${pct(r.pick_prob)})</span><span class="faint">${r.market_prob != null ? 'market ' + pct(r.market_prob) : ''}</span></div></div>`;
+}
+function renderNbaDay(date) {
+  $('dateLabel').textContent = date === NBA_TODAY ? 'Today · ' + prettyDate(date) : prettyDate(date);
+  $('todayTitle').textContent = date === NBA_TODAY ? "Today's NBA picks" : 'NBA picks for ' + prettyDate(date, true);
+  const day = NBA_GAMES.filter(g => g.date === date);
+  const past = ((NBA_REC && NBA_REC.recent) || []).filter(r => r.date === date);
+  $('gameCount').textContent = day.length ? `· ${day.length} games` : (past.length ? `· ${past.length} games` : '');
+  const open = day.filter(g => g.available && g.state === 'pre')
+    .sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
+  $('featured').innerHTML = open.length ? open.map(nbaFeatCard).join('')
+    : `<div class="card empty" style="grid-column:1/-1">${date < NBA_TODAY ? 'This day is in the past — results are below.'
+        : (day.length ? 'No open picks for this day — the games are already under way or finished.' : 'No NBA games on the schedule for this day.')}</div>`;
+  $('gameGrid').classList.add('game-grid');
+  if (day.length) $('gameGrid').innerHTML = day.slice().sort((a, b) => a.start.localeCompare(b.start)).map(nbaGameCard).join('');
+  else if (past.length) $('gameGrid').innerHTML = past.map(nbaFinishedCard).join('');
+  else $('gameGrid').innerHTML = `<div class="card empty" style="grid-column:1/-1">${date < NBA_TODAY ? 'No results saved for this day.' : 'No games scheduled yet for this day.'}</div>`;
+}
+function shiftNbaDay(n) {
+  const d = new Date(NBA_SELECTED + 'T12:00:00'); d.setDate(d.getDate() + n);
+  NBA_SELECTED = d.toISOString().slice(0, 10); renderNbaDay(NBA_SELECTED);
+}
+function nbaGoToday() { NBA_SELECTED = NBA_TODAY; renderNbaDay(NBA_SELECTED); }
+
+/* ---------- game detail ---------- */
+function injList(list) {
+  const rows = (list || []).filter(p => p.status === 'Out' || p.status === 'Doubtful' || p.status === 'Day-To-Day');
+  if (!rows.length) return '<div class="small faint">No injuries listed.</div>';
+  return rows.slice(0, 8).map(p => `<div class="small" style="padding:3px 0"><b>${esc(p.name)}</b> <span class="badge ${p.status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.status)}</span>
+    ${p.comment ? `<div class="faint" style="font-size:.74rem">${esc(p.comment)}</div>` : ''}</div>`).join('');
+}
+async function openNbaGame(eid) {
+  $('modal').innerHTML = '<button class="x" onclick="closeModal()">&times;</button><div class="skeleton" style="min-height:220px;border:0"></div>';
+  $('modalBg').classList.add('open');
+  let d;
+  try { d = await getJSON('/api/nba/game/' + eid); } catch (e) { d = null; }
+  const close = '<button class="x" onclick="closeModal()" aria-label="Close">&times;</button>';
+  if (!d || d.error) { $('modal').innerHTML = close + '<div class="empty">Couldn’t load this game.</div>'; return; }
+  const head = (hp, ap) => `<div class="m-teams">
+      <div class="m-team">${nbaLogo(d.away_team, 'nba-logo" style="width:60px;height:60px')}<div class="nm">${esc(d.away_name)}</div>${ap}<div class="rc">${esc(d.away_record || '')}</div></div>
+      <div class="m-vs">at</div>
+      <div class="m-team">${nbaLogo(d.home_team, 'nba-logo" style="width:60px;height:60px')}<div class="nm">${esc(d.home_name)}</div>${hp}<div class="rc">${esc(d.home_record || '')}</div></div></div>`;
+  const when = `<div class="small faint">${prettyDate(d.date, true)} · ${startTime(d.start)}</div>`;
+  const injBlock = `<h4 style="margin:18px 0 8px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Injuries</h4>
+    <div class="pcols"><div><b class="small">${esc(d.away_name)}</b>${injList(d.injuries.away)}</div><div><b class="small">${esc(d.home_name)}</b>${injList(d.injuries.home)}</div></div>`;
+  if (!d.available) {
+    $('modal').innerHTML = close + when + head('', '') + `<div class="m-why">${esc(d.reason || '')}</div>` + marketLine(d) + injBlock;
+    return;
+  }
+  const hp = d.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = nbaConf(favP), m = d.market || {}, pr = d.profile;
+  const row = (label, a, h) => `<tr><td>${label}</td><td>${a}</td><td>${h}</td></tr>`;
+  const dis = NBA_REC && NBA_REC.disagreement;
+  const mktTable = m.prob_home == null ? '<div class="small faint" style="margin-top:12px">The sportsbook line isn’t posted yet.</div>' : `
+    <h4 style="margin:18px 0 6px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Model vs the sportsbook</h4>
+    <table class="cmp"><tr><td></td><td>${esc(d.away_team)}</td><td>${esc(d.home_team)}</td></tr>
+      ${row('Our win chance', pct(1 - hp), pct(hp))}
+      ${row('Sportsbook win chance <span class="faint small">(margin removed)</span>', pct(1 - m.prob_home), pct(m.prob_home))}
+      ${row('Moneyline', fmtPrice(m.away_ml), fmtPrice(m.home_ml))}
+      ${row('If we’re right, expected profit per $1', signed((m.ev_away || 0) * 100, 1) + '%', signed((m.ev_home || 0) * 100, 1) + '%')}
+    </table>
+    <div class="callout" style="margin-top:10px">${m.value_side ? `<b>The model and the sportsbook differ by ${Math.abs(m.edge_home * 100).toFixed(0)} points here.</b> ` : ''}
+      ${dis ? `In the ${dis.games.toLocaleString()} past games where they differed by ${(dis.threshold * 100).toFixed(0)}+ points, the model’s side won only
+      <b>${pct(dis.model_side_win_rate)}</b> — the sportsbook was right more often. Treat our number as a second opinion, not a bet.` : 'The sportsbook has been the more accurate of the two, so treat our number as a second opinion.'}</div>`;
+  const maxC = Math.max(...d.drivers.map(x => Math.abs(x.contribution)), 0.001);
+  const drivers = `<h4 style="margin:18px 0 8px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">What’s moving the number</h4><div class="bars">
+    ${d.drivers.map(x => { const toHome = x.contribution > 0; return `<div class="bar-row"><span>${esc(NBA_FEAT[x.feature] || x.label)}</span>
+      <div class="track"><span style="width:${(Math.abs(x.contribution) / maxC * 100).toFixed(0)}%;background:${nbaColor(toHome ? d.home_team : d.away_team)}"></span></div>
+      <span class="v" style="font-size:.74rem">${esc(toHome ? d.home_team : d.away_team)}</span></div>`; }).join('')}</div>`;
+  const props = (d.props || []).length ? `<h4 style="margin:18px 0 8px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Player props in this game</h4>
+    <div class="tbl-wrap" style="max-height:260px"><table class="tbl"><tbody>${d.props.slice(0, 8).map(e => { const o = e.best_side === 'over';
+      return `<tr><td><b>${esc(e.player)}</b><div class="small faint">${esc(e.label)} · ${esc(e.team)}</div></td><td class="price">${o ? 'Over' : 'Under'} ${e.line}</td>
+        <td class="price num">${fmtPrice(o ? e.over_price : e.under_price)}</td><td class="num">${e.projection.toFixed(1)} proj</td></tr>`; }).join('')}</tbody></table></div>` : '';
+  $('modal').innerHTML = close + when + `<div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span> ${nbaBadges(d)}</div>` +
+    head(`<div class="pc">${pct(hp)}</div>`, `<div class="pc">${pct(1 - hp)}</div>`) + dualBars(d) +
+    `<div class="m-why"><b>${esc(favHome ? d.home_name : d.away_name)}</b> — ${esc(d.summary || '')}</div>` + mktTable + drivers +
+    `<h4 style="margin:18px 0 6px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">The teams</h4>
+    <table class="cmp"><tr><td></td><td>${esc(d.away_team)}</td><td>${esc(d.home_team)}</td></tr>
+      ${row('Record', esc(d.away_record || '–'), esc(d.home_record || '–'))}
+      ${row('Overall rating (Elo)', Math.round(pr.a_elo), Math.round(pr.h_elo))}
+      ${row('Net rating <span class="faint small">(points per 100 possessions)</span>', signed(pr.a_net), signed(pr.h_net))}
+      ${row('Offense / defense rating', `${pr.a_off_rtg.toFixed(1)} / ${pr.a_def_rtg.toFixed(1)}`, `${pr.h_off_rtg.toFixed(1)} / ${pr.h_def_rtg.toFixed(1)}`)}
+      ${row('Rest days', pr.a_rest + (pr.a_b2b ? ' (back-to-back)' : ''), pr.h_rest + (pr.h_b2b ? ' (back-to-back)' : ''))}
+      ${row('Rotation missing <span class="faint small">(share of production)</span>', pct(pr.a_miss_val), pct(pr.h_miss_val))}
+    </table>` + injBlock + props;
+}
+
+/* ---------- track record ---------- */
+const barRow = (label, frac, text, color) => `<div class="bar-row"><span>${label}</span><div class="track"><span style="width:${Math.max(0, Math.min(1, frac)) * 100}%;${color ? 'background:' + color : ''}"></span></div><span class="v">${text}</span></div>`;
+async function loadNbaRecord() {
+  const d = await getJSON('/api/nba/pick_accuracy');
+  NBA_REC = d;
+  if (!d || !d.available) {
+    $('howBody').innerHTML = '';
+    $('recordBody').innerHTML = `<div class="card empty">${esc((d && d.reason) || 'The track record is still being calculated.')}</div>`;
+    if (d && d.reason && /loading|calculating/i.test(d.reason)) setTimeout(() => { if (SPORT === 'nba') loadNbaRecord(); }, 15000);
+    return;
+  }
+  const cur = d.by_season[d.by_season.length - 1], r = d.research, dis = d.disagreement, ms = d.market_summary;
+  const roiCard = (label, b, note) => b ? `<div class="kpi"><div class="k">${label}</div><div class="v ${b.roi >= 0 ? 'good' : ''}" style="${b.roi < 0 ? 'color:var(--bad)' : ''}">${signed(b.roi * 100, 1)}%</div>
+      <div class="d">${b.wins} of ${b.bets} picks won · ${signed(b.profit_units, 1)} units. ${note}</div></div>` : '';
+  const home = r.home_win_by_season.map(s => barRow(s.label, (s.home_win_rate - 0.4) / 0.25, pct(s.home_win_rate, 1))).join('');
+  const b2b = r.back_to_back, av = r.availability;
+  $('howBody').innerHTML = `<p>For each game the model looks at: each team’s <b>overall rating (Elo)</b>, <b>net rating</b> (points scored minus allowed per 100 possessions) and recent form,
+    the four factors (shooting, turnovers, rebounding, free throws), <b>rest and back-to-backs</b>, schedule congestion, pace, and <b>how much of each team’s rotation is missing</b>
+    (from the injury report). It was trained on ${d.games.toLocaleString()}+ real games and only uses what was known before tip-off.</p>
+    <p style="margin-top:10px"><b>Why the sportsbook is shown next to every pick:</b> ESPN keeps the real closing lines, so we can grade the model against them.
+    On the same ${d.lined_games.toLocaleString()} games the sportsbook’s favorite won ${pct(d.market_accuracy, 1)} and our model ${pct(d.model_accuracy_on_lined, 1)}. We lose
+    to the market — which already knows injuries, lineups and late news — so the honest way to use this site is as a second opinion with the reasons spelled out.</p>
+    <p style="margin-top:10px"><b>Honest caveats:</b> in testing, “who is missing” comes from who actually played, while a live pick only knows the injury report (so the live number is a little
+    less informed). The live numbers use the same model, trained only on seasons before the one being graded.</p>`;
+
+  const cand = d.candidates.map(c => `<tr class="${c.name === d.feature_set ? '' : ''}"><td>${c.name === d.feature_set ? '<b>' + esc(c.name) + '</b> <span class="badge c-solid">in use</span>' : esc(c.name)}</td>
+    <td class="num">${pct(c.accuracy, 1)}</td><td class="num">${c.log_loss.toFixed(4)}</td></tr>`).join('');
+  const coefMax = Math.max(...Object.values(d.coefficients).map(Math.abs), 0.001);
+  const coefs = Object.entries(d.coefficients).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8)
+    .map(([k, v]) => barRow(esc(NBA_FEAT[k] || k), Math.abs(v) / coefMax, signed(v, 2))).join('');
+  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td>
+    <td class="num">${s.market_accuracy != null ? pct(s.market_accuracy, 1) : '–'}</td></tr>`).join('');
+  const buckets = d.buckets.map(b => `<tr><td>${b.range}</td><td class="num">${b.games.toLocaleString()}</td><td class="num">${pct(b.avg_model_prob, 0)}</td><td class="num">${pct(b.model_accuracy, 1)}</td></tr>`).join('');
+
+  $('recordBody').innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><div class="k">Our model · games with real lines since 2023-24</div><div class="v">${pct(d.model_accuracy_on_lined, 1)}</div>
+        <div class="d">${d.lined_games.toLocaleString()} games · walk-forward, never trained on the game it picks</div></div>
+      <div class="kpi"><div class="k">The sportsbook’s favorite · same games</div><div class="v">${pct(d.market_accuracy, 1)}</div>
+        <div class="d">DraftKings / the book ESPN lists, closing moneyline</div></div>
+      <div class="kpi"><div class="k">This season (${cur.label})</div><div class="v">${pct(cur.model_accuracy_lined ?? cur.model_accuracy, 1)}</div>
+        <div class="d">vs ${cur.market_accuracy != null ? pct(cur.market_accuracy, 1) : '–'} for the sportsbook · ${cur.games} games</div></div>
+      <div class="kpi"><div class="k">Our 3 most confident picks each day</div><div class="v">${pct(d.top3_accuracy, 1)}</div>
+        <div class="d">${d.top3_games.toLocaleString()} picks · the sportsbook’s own top 3: ${d.market_top3_accuracy != null ? pct(d.market_top3_accuracy, 1) : '–'}</div></div>
+      ${roiCard('Betting every model pick, $1 each, at the real moneyline', d.roi_all, 'Negative = it would have lost money.')}
+      ${dis ? `<div class="kpi"><div class="k">When we disagree with the sportsbook by ${(dis.threshold * 100).toFixed(0)}+ points</div><div class="v" style="color:var(--bad)">${pct(dis.model_side_win_rate, 0)}</div>
+        <div class="d">our side won ${pct(dis.model_side_win_rate, 1)} of ${dis.games.toLocaleString()} games. Under 50% means the sportsbook was right.</div></div>` : ''}
+    </div>
+    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> the sportsbook’s closing line has been more accurate than this model every season, and betting the model’s picks
+      (or its biggest disagreements) lost money at real prices. The model is useful for the <b>reasons</b> behind a game — who’s missing, who’s tired, who’s actually better — not as a way to beat the market.</div>
+
+    <div class="section"><div class="section-head"><h2>What actually decides NBA games</h2><span class="small faint hint">measured on ${r.games.toLocaleString()} real games</span></div>
+      <div class="detail-cols">
+        <div class="card" style="flex:1;min-width:260px"><b>Home-court advantage keeps shrinking</b><p class="small faint" style="margin:4px 0 12px">Home team’s win rate by season</p><div class="bars">${home}</div></div>
+        <div class="card" style="flex:1;min-width:260px"><b>Rest matters</b><p class="small faint" style="margin:4px 0 12px">Home team’s win rate…</p><div class="bars">
+          ${barRow('Home on a back-to-back', (b2b.home_tired - 0.4) / 0.3, pct(b2b.home_tired, 1))}
+          ${barRow('Neither tired', (b2b.neither - 0.4) / 0.3, pct(b2b.neither, 1))}
+          ${barRow('Visitor on a back-to-back', (b2b.away_tired - 0.4) / 0.3, pct(b2b.away_tired, 1))}</div>
+          <p class="small faint" style="margin-top:10px">${b2b.home_tired_games.toLocaleString()} / ${b2b.neither_games.toLocaleString()} / ${b2b.away_tired_games.toLocaleString()} games.</p></div>
+        <div class="card" style="flex:1;min-width:260px"><b>Who’s playing matters even more</b><p class="small faint" style="margin:4px 0 12px">Home team’s win rate when a team is missing ${(av.cutoff * 100).toFixed(0)}%+ of its rotation’s production…</p><div class="bars">
+          ${barRow('Home team depleted', (av.home_depleted - 0.3) / 0.5, pct(av.home_depleted, 1))}
+          ${barRow('Neither depleted', (av.neither - 0.3) / 0.5, pct(av.neither, 1))}
+          ${barRow('Visitor depleted', (av.away_depleted - 0.3) / 0.5, pct(av.away_depleted, 1))}</div>
+          <p class="small faint" style="margin-top:10px">${av.home_depleted_games.toLocaleString()} / ${av.neither_games.toLocaleString()} / ${av.away_depleted_games.toLocaleString()} games.</p></div>
+      </div></div>
+
+    <div class="section"><div class="section-head"><h2>Which ideas actually helped</h2><span class="small faint hint">${d.test_seasons[0]}–${d.test_seasons[1]} season-by-season test</span></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>What the model looks at</th><th class="num">Accuracy</th><th class="num">Log loss (lower is better)</th></tr></thead><tbody>${cand}</tbody></table></div>
+      <p class="small faint" style="margin-top:10px">Net rating and who’s missing carry the most weight; rest adds a little; the four factors (shooting, turnovers, rebounding, free throws) add <i>nothing</i> beyond
+      net rating, because they’re what net rating is made of. Top weights in the model in use:</p><div class="bars" style="max-width:560px">${coefs}</div></div>
+
+    <div class="section"><div class="section-head"><h2>By season</h2></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games</th><th class="num">Our model</th><th class="num">Sportsbook</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
+
+    <div class="section"><div class="section-head"><h2>When we’re more confident, are we more right?</h2></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Our confidence</th><th class="num">Games</th><th class="num">Avg. we said</th><th class="num">Actually won</th></tr></thead><tbody>${buckets}</tbody></table></div></div>
+
+    <div class="section"><div class="section-head"><h2>Every game this season</h2>
+      <div class="seg" id="nbaRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button><button data-f="value">Model ≠ market</button></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Sportsbook</th><th>Result</th></tr></thead><tbody id="nbaRecRows"></tbody></table></div>
+      <p class="small faint" style="margin-top:12px">Every pick comes from a model trained only on earlier seasons, so none of these results taught it anything. Small samples swing a lot — judge it over a season.</p></div>`;
+
+  const draw = f => {
+    const rows = d.recent.filter(g => g.season === d.current_season).filter(g => f === 'all' || (f === 'miss' && !g.correct) || (f === 'value' && g.value));
+    $('nbaRecRows').innerHTML = rows.map(g => `<tr><td class="muted">${prettyDate(g.date)}</td><td>${esc(g.away_name)} <span class="faint">at</span> ${esc(g.home_name)}</td>
+      <td class="price">${g.away_score}–${g.home_score}</td><td><b>${esc(g.pick)}</b> <span class="faint">${pct(g.pick_prob)}</span></td>
+      <td>${g.market_prob != null ? pct(g.market_prob) + (g.market_correct ? ' ✓' : ' ✗') : '–'}</td>
+      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing to show.</td></tr>';
+  };
+  draw('all');
+  $('nbaRecSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll('#nbaRecSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.f);
+  });
+}
+
+/* ---------- teams + schedule ---------- */
+async function loadNbaTeams() {
+  const teams = await getJSON('/api/nba/teams');
+  teams.forEach(t => { NBA_NAME[t.abbr] = t.name; NBA_COLORS[t.abbr] = NBA_COLORS[t.abbr] || t.color; });
+  $('teamGrid').innerHTML = teams.map(t => `<div class="tile" id="tile-nba-${t.abbr}" onclick="showNbaTeam('${t.abbr}')">${nbaLogo(t.abbr, 'nba-logo" style="width:40px;height:40px;margin:0 auto 8px;display:block')}
+    <div class="n">${esc(t.name)}</div><div class="r">${t.record.wins}-${t.record.losses}</div></div>`).join('');
+}
+async function showNbaTeam(abbr) {
+  document.querySelectorAll('.tile').forEach(el => el.classList.toggle('sel', el.id === 'tile-nba-' + abbr));
+  const d = await getJSON('/api/nba/team/' + abbr);
+  if (d.error) return;
+  const t = d.team;
+  const up = d.upcoming.map(g => { const m = g.market || {}; return `<div class="sched"><div class="dt">${prettyDate(g.date)}</div>
+      <div class="op">${nbaLogo(g.opponent, 'nba-logo" style="width:24px;height:24px')}<span class="faint small">${g.is_home ? 'vs' : 'at'}</span> ${esc(g.opponent_name)}</div>
+      <div class="sc" style="font-weight:600">${g.win_prob != null ? `<span class="${g.win_prob >= .5 ? 'w' : 'l'}">${pct(g.win_prob)}</span>` : '<span class="faint">–</span>'}
+        <span class="faint small" style="font-weight:400"> ${m.spread ? esc(m.spread) : ''}</span></div></div>`; }).join('') || '<div class="small faint" style="padding:8px 0">No upcoming games on the schedule yet.</div>';
+  const res = d.games.map(g => `<div class="sched"><div class="dt">${prettyDate(g.date)}</div>
+      <div class="op">${nbaLogo(g.opponent, 'nba-logo" style="width:24px;height:24px')}<span class="faint small">${g.is_home ? 'vs' : 'at'}</span> ${esc(g.opponent_name)}</div>
+      <div class="sc"><span class="${g.result === 'W' ? 'w' : 'l'}">${g.result}</span> ${g.team_score}-${g.opp_score}
+        ${g.covered != null ? `<span class="faint small" style="font-weight:400"> · ${g.covered ? 'covered' : 'didn’t cover'} ${signed(g.line)}</span>` : ''}</div></div>`).join('');
+  const inj = d.injuries.length ? d.injuries.map(p => `<div class="small" style="padding:4px 0"><b>${esc(p.player)}</b> <span class="badge ${p.status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.status)}</span>
+      ${p.rotation ? `<span class="faint"> · ${p.avg_minutes} min/game</span>` : ''}${p.comment ? `<div class="faint" style="font-size:.74rem">${esc(p.comment)}</div>` : ''}</div>`).join('') : '<div class="small faint">No injuries listed.</div>';
+  const box = $('teamDetail'); box.style.display = 'block';
+  box.innerHTML = `<div class="td-head">${nbaLogo(abbr, 'nba-logo" style="width:56px;height:56px')}<div><div class="nm">${esc(t.name)}</div>
+      <div class="small muted">${t.record.wins}-${t.record.losses} · Elo ${t.elo} · net rating ${signed(t.net)} · offense ${t.off_rtg} / defense ${t.def_rtg}</div></div></div>
+    <div class="pcols"><div><h5 style="margin:6px 0">Upcoming <span class="faint" style="text-transform:none;letter-spacing:0">(our win chance · line)</span></h5>${up}</div>
+      <div><h5 style="margin:6px 0">Injuries</h5>${inj}</div></div>
+    <h5 style="margin:18px 0 6px">Results this season</h5>${res || '<div class="small faint">No games played yet.</div>'}`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/* ---------- live ---------- */
+function nbaLiveCard(g) {
+  const live = g.state === 'in', fin = g.state === 'post';
+  const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${esc(g.detail || '')}</span>`
+    : `<span class="badge b-neutral">${fin ? 'Final' : esc(startTime(g.date))}</span>`;
+  const o = g.odds, started = live || fin;
+  const row = (abbr, name, score, dim) => `<div class="lrow">${nbaLogo(abbr, 'nba-logo" style="width:28px;height:28px')}<div class="nm">${esc(name)}</div><div class="sc ${dim ? 'lose-dim' : ''}">${started ? score : ''}</div></div>`;
+  return `<div class="game" style="cursor:default"><div class="game-top">${status}</div>
+    ${row(g.away_team, g.away_name, g.away_score, fin && g.away_score < g.home_score)}${row(g.home_team, g.home_name, g.home_score, fin && g.home_score < g.away_score)}
+    ${o ? `<div class="mkt-row"><span><b>${esc(o.details || '')}</b></span><span>O/U <b>${esc(o.over_under || '–')}</b></span><span class="faint">${esc(o.provider || '')}</span></div>` : ''}</div>`;
+}
+async function loadNbaLive() {
+  let data;
+  try { data = await getJSON('/api/nba/live'); } catch (e) {
+    $('liveGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load live scores — will retry automatically.</div>'; return;
+  }
+  if (!data.available || !data.games.length) { $('liveGrid').innerHTML = `<div class="card empty" style="grid-column:1/-1">${esc(data.reason || 'No NBA games today.')}</div>`; return; }
+  $('liveUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  const order = { in: 0, pre: 1, post: 2 };
+  $('liveGrid').innerHTML = data.games.slice().sort((a, b) => (order[a.state] - order[b.state]) || a.date.localeCompare(b.date)).map(nbaLiveCard).join('');
+}
+
+/* ---------- injuries ---------- */
+function renderNbaInjuries(f) {
+  const rows = NBA_INJ.filter(p => f === 'all' || (f === 'rotation' ? p.rotation : p.status === f));
+  if (!rows.length) { $('nbaInjBody').innerHTML = '<div class="card empty">Nobody matches that filter.</div>'; return; }
+  $('nbaInjBody').innerHTML = '<div class="card">' + rows.slice(0, 160).map(p => `<div class="inj-row">${nbaLogo(p.team, 'nba-logo" style="width:30px;height:30px')}
+    <div style="flex:1"><div class="inj-name">${esc(p.player)} ${p.rotation ? '<span class="badge c-solid">rotation</span>' : ''}</div>
+      <div class="inj-detail">${esc(p.team_name)}${p.avg_minutes ? ' · ' + p.avg_minutes + ' min/game' : ''}${p.comment ? ' · ' + esc(p.comment) : ''}</div></div>
+    <span class="badge ${p.status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.status || 'Listed')}</span></div>`).join('') + '</div>';
+}
+async function loadNbaInjuries() {
+  let d;
+  try { d = await getJSON('/api/nba/injuries'); } catch (e) { d = { available: false, reason: 'Couldn’t load the injury report.' }; }
+  if (!d.available) { $('nbaInjBody').innerHTML = `<div class="card empty">${esc(d.reason || 'No injury report available.')}</div>`; return; }
+  NBA_INJ = d.players || [];
+  if (d.updated) $('nbaInjUpdated').textContent = 'Updated ' + timeAgo(d.updated);
+  renderNbaInjuries(document.querySelector('#nbaInjFilter .chip.on')?.dataset.f || 'all');
+}
+$('nbaInjFilter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#nbaInjFilter .chip').forEach(x => x.classList.toggle('on', x === b));
+  renderNbaInjuries(b.dataset.f);
+});
+
+/* ---------- props ---------- */
+const NBA_PROP_GROUPS = { points: ['points'], rebounds: ['rebounds'], assists: ['assists'], threes: ['threes'],
+  combo: ['pra', 'pr', 'pa', 'ra'], defense: ['steals', 'blocks'] };
+let nbaHideFlagged = true;
+function renderNbaProps() {
+  const grp = document.querySelector('#nbaPropsFilter .chip.on[data-grp]')?.dataset.grp || 'ALL';
+  const q = $('nbaPropSearch').value.trim().toLowerCase();
+  let rows = NBA_PROPS.filter(p => grp === 'ALL' || NBA_PROP_GROUPS[grp].includes(p.stat_type));
+  if (nbaHideFlagged) rows = rows.filter(p => !p.big_gap && !p.low_sample && p.injury_status !== 'Out');
+  if (q) rows = rows.filter(p => (p.player + ' ' + p.team + ' ' + p.opponent + ' ' + (NBA_NAME[p.team] || '')).toLowerCase().includes(q));
+  rows = rows.slice(0, 120);
+  if (!rows.length) { $('nbaPropsBody').innerHTML = '<div class="card empty">No props match.</div>'; return; }
+  $('nbaPropsBody').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Stat</th><th class="num">Line</th><th class="num">Over / Under</th>
+    <th class="num">We project</th><th class="num">Chance over<div class="faint" style="font-weight:400;text-transform:none;letter-spacing:0">ours · book’s</div></th><th>Lean</th></tr></thead><tbody>${rows.map(p => {
+      const over = p.best_side === 'over', price = over ? p.over_price : p.under_price, ev = over ? p.ev_over : p.ev_under;
+      const flags = (p.big_gap ? ' <span title="Our number is far from the book’s — the book probably knows something we don’t.">⚠</span>' : '')
+        + (p.low_sample ? ' <span title="Fewer than 8 games played." class="faint">·few games</span>' : '')
+        + (p.injury_status ? ` <span class="badge ${p.injury_status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.injury_status)}</span>` : '');
+      return `<tr><td><b>${esc(p.player)}</b>${flags}<div class="small faint">${esc(p.team)} ${p.is_home ? 'vs' : 'at'} ${esc(p.opponent)}</div></td><td>${esc(p.label)}</td>
+        <td class="num price">${p.line}</td><td class="num price">${fmtPrice(p.over_price)} / ${fmtPrice(p.under_price)}</td>
+        <td class="num">${p.projection.toFixed(1)}<div class="small faint">last 5: ${p.last5_avg.toFixed(1)}</div></td>
+        <td class="num">${pct(p.prob_over, 0)}<span class="faint"> · ${p.market_prob_over != null ? pct(p.market_prob_over, 0) : '–'}</span></td>
+        <td><span class="badge ${ev > 0.03 ? 'b-hit' : 'c-toss'}">${over ? 'Over' : 'Under'} ${fmtPrice(price)}</span><div class="small faint">${signed(ev * 100, 1)}% expected</div></td></tr>`; }).join('')}</tbody></table></div>`;
+}
+function renderNbaBacktest(b) {
+  const box = $('nbaPropsBacktest');
+  if (!b) { box.style.display = 'none'; return; }
+  const m = b.model_picks, u = b.always_under, fav = b.market_favorite_side;
+  box.style.display = 'block';
+  box.innerHTML = `<div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
+    <div style="flex:1;min-width:260px"><div class="small faint">Honest scorecard · ${b.props_graded.toLocaleString()} real DraftKings props from ${b.game_days} game days this season</div>
+      <div style="font-size:1.45rem;font-weight:800;margin-top:4px">Our picks hit ${pct(m.hit_rate, 1)} <span class="faint" style="font-size:1rem;font-weight:600">· break-even ${pct(m.breakeven, 1)}</span></div>
+      <div class="small" style="margin-top:4px;color:var(--bad);font-weight:700">${signed(m.roi * 100, 1)}% return per $1 staked — it would have lost money.</div></div>
+    <div class="small muted" style="flex:1.3;min-width:260px;line-height:1.55">Replayed with only the data available before each game, graded on the real box scores at the real prices.
+      For comparison: always taking the <b>under</b> hit ${pct(u.hit_rate, 1)} (${signed(u.roi * 100, 1)}%), always taking the over hit ${pct(b.always_over.hit_rate, 1)}, and the sportsbook’s favorite side ${pct(fav.hit_rate, 1)}
+      (${signed(fav.roi * 100, 1)}% after the vig). Our projection <i>is</i> a better predictor of a player’s stat than his season or last-5 average — it just isn’t better than DraftKings’ price,
+      so “chance over” leans almost entirely on the book’s own number.</div></div>`;
+}
+async function loadNbaProps() {
+  let d;
+  try { d = await getJSON('/api/nba/props'); } catch (e) { d = { available: false, reason: 'Couldn’t load the props.' }; }
+  if (!d.available) { $('nbaPropsUpdated').textContent = ''; $('nbaPropsBody').innerHTML = `<div class="card empty">${esc(d.reason || 'No props available yet.')}</div>`; return; }
+  NBA_PROPS = d.props || []; NBA_BACKTEST = d.backtest;
+  $('nbaPropsUpdated').textContent = `Lines updated ${timeAgo(new Date(d.updated * 1000).toISOString())} · ${d.games_with_props} of ${d.games_total} games have props posted.`;
+  renderNbaBacktest(d.backtest);
+  renderNbaProps();
+}
+$('nbaPropsFilter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  if (b.dataset.toggle) { nbaHideFlagged = !nbaHideFlagged; b.classList.toggle('off', !nbaHideFlagged); b.classList.toggle('on', nbaHideFlagged); }
+  else document.querySelectorAll('#nbaPropsFilter .chip[data-grp]').forEach(x => x.classList.toggle('on', x === b));
+  renderNbaProps();
+});
+$('nbaHideFlagged').classList.add('on');
+$('nbaPropSearch').addEventListener('input', renderNbaProps);
+
+/* ---------- right-rail cards ---------- */
+async function loadNbaSidebar() {
+  $('sbOddsTitle').textContent = 'Lines coming up';
+  try {
+    const g = await getJSON('/api/nba/games');
+    const upcoming = (g.games || []).filter(x => x.state === 'pre' && x.market && x.market.spread).slice(0, 8);
+    $('sbOdds').innerHTML = upcoming.length ? upcoming.map(x => `<div class="sb-odds-row"><span class="m">${esc(x.away_team)} @ ${esc(x.home_team)}</span><span class="d">${esc(x.market.spread)} · O/U ${esc(x.market.total || '–')}</span></div>`).join('')
+      : '<div class="sb-empty">No lines posted yet.</div>';
+  } catch (e) { $('sbOdds').innerHTML = '<div class="sb-empty">Couldn’t load.</div>'; }
+  try {
+    const d = await getJSON('/api/nba/injuries');
+    const rows = (d.players || []).filter(p => p.rotation && (p.status === 'Out' || p.status === 'Doubtful')).slice(0, 8);
+    $('sbInjuries').innerHTML = rows.length ? rows.map(p => `<div class="sb-inj-row"><span>${esc(p.player)} <span class="faint small">(${esc(p.team)})</span></span><span class="st">${esc(p.status)}</span></div>`).join('')
+      : '<div class="sb-empty">Nothing notable right now.</div>';
+  } catch (e) { $('sbInjuries').innerHTML = '<div class="sb-empty">Couldn’t load.</div>'; }
+  try {
+    const n = await getJSON('/api/news?sport=nba');
+    const trades = (n.stories || []).filter(s => /\btrade[sd]?\b|trading/i.test(s.headline)).slice(0, 5);
+    $('sbTrades').innerHTML = trades.length ? trades.map(t => `<a class="sb-news-item" href="${esc(safeUrl(t.link))}" target="_blank" rel="noopener"><div class="h">${esc(t.headline)}</div><div class="t">${esc(t.source || '')} · ${esc(timeAgo(t.published))}</div></a>`).join('')
+      : '<div class="sb-empty">No trade news right now.</div>';
+  } catch (e) { $('sbTrades').innerHTML = '<div class="sb-empty">Couldn’t load.</div>'; }
+}
+
+/* ---------- NBA scoreboard strip ---------- */
+function nbaTicker(games) {
+  const icon = a => `<img src="${nbaLogoUrl(a)}" alt="" onerror="this.style.visibility='hidden'">`;
+  return games.map(g => {
+    const live = g.state === 'in', fin = g.state === 'post', started = live || fin;
+    return { live, fin, status: live ? (g.detail || 'Live') : fin ? 'Final' : startTime(g.date), go: 'nba:' + g.event_id,
+      away: { icon: icon(g.away_team), name: g.away_name, score: started ? g.away_score : null, lose: fin && g.away_score < g.home_score },
+      home: { icon: icon(g.home_team), name: g.home_name, score: started ? g.home_score : null, lose: fin && g.home_score < g.away_score } };
+  });
+}
+
+/* ==================== NEWS TAB ==================== */
+let NEWS = { items: [], sport: 'all', shown: 0, fetched: 0 };
+const NEWS_PAGE = 30;
+function newsCard(s) {
+  const img = safeUrl(s.image);
+  return `<a class="news-card ${img ? '' : 'noimg'}" href="${esc(safeUrl(s.link))}" target="_blank" rel="noopener">
+    ${img ? `<div class="im"><img loading="lazy" src="${esc(img)}" alt="" onerror="this.parentNode.style.display='none'">${s.is_video ? '<div class="play"><span>&#9654;</span></div>' : ''}</div>` : ''}
+    <div class="body"><div class="meta"><span class="tag ${esc(s.sport)}">${esc(String(s.sport).toUpperCase())}</span><span>${esc(s.source || '')}</span><span>${esc(timeAgo(s.published))}</span></div>
+      <h3>${esc(s.headline)}</h3>${s.description ? `<p>${esc(s.description)}</p>` : ''}</div></a>`;
+}
+function renderNews(reset) {
+  const q = $('newsSearch').value.trim().toLowerCase();
+  const items = NEWS.items.filter(s => !q || (s.headline + ' ' + (s.description || '') + ' ' + (s.source || '')).toLowerCase().includes(q));
+  if (reset) NEWS.shown = NEWS_PAGE;
+  $('newsGrid').innerHTML = items.length ? items.slice(0, NEWS.shown).map(newsCard).join('') : '<div class="card empty" style="grid-column:1/-1">No stories match.</div>';
+  $('newsMore').style.display = items.length > NEWS.shown ? '' : 'none';
+  $('newsCount').textContent = items.length ? `${items.length} stories` : '';
+}
+async function loadNews(force) {
+  if (!force && NEWS.items.length && Date.now() - NEWS.fetched < 300000) { renderNews(false); return; }
+  let d;
+  try { d = await getJSON('/api/news?sport=' + NEWS.sport); } catch (e) {
+    $('newsGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load the news — try again in a moment.</div>'; return;
+  }
+  NEWS.items = d.stories || []; NEWS.fetched = Date.now();
+  renderNews(true);
+}
+$('newsSport').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#newsSport .chip').forEach(x => x.classList.toggle('on', x === b));
+  NEWS.sport = b.dataset.s; NEWS.items = [];
+  loadNews(true);
+});
+$('newsSearch').addEventListener('input', () => renderNews(true));
+$('newsMore').addEventListener('click', () => { NEWS.shown += NEWS_PAGE; renderNews(false); });
+
 /* ==================== boot ==================== */
 showPage((location.hash || '#today').slice(1));
 loadForSport();

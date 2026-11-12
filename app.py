@@ -47,8 +47,29 @@ from ingest_mlb_stats import fetch_schedule, POSTSEASON_GAME_TYPES
 app = Flask(__name__)
 
 import nfl_site
+import nba_site
 import llm_query
+import media_feed
 nfl_site.register_nfl_routes(app)
+nba_site.register_nba_routes(app)
+
+
+@app.route("/api/media/<sport>")
+def api_media(sport):
+    """ESPN stories (with pictures) for the home page's lead story and news rail. Cached for a few
+    minutes inside media_feed, so this is cheap to call on every page load."""
+    if sport not in media_feed.SPORTS:
+        return jsonify({"error": "unknown sport"}), 404
+    return jsonify(media_feed.get_media(sport))
+
+
+@app.route("/api/news")
+def api_news():
+    """The News tab: ESPN + Yahoo Sports, de-duplicated, newest first. ?sport=mlb|nfl|nba|all"""
+    sport = request.args.get("sport", "all")
+    if sport != "all" and sport not in media_feed.SPORTS:
+        return jsonify({"error": "unknown sport"}), 404
+    return jsonify(media_feed.get_news(sport))
 
 # Simple HTTP Basic auth on every route (pages and /api/*). Defaults are the credentials
 # requested for this site; override with SITE_USER / SITE_PASSWORD env vars when deploying
@@ -902,7 +923,7 @@ def api_ask():
     # LLM parser first (only if a key is configured) -- handles much broader phrasing
     # across both sports; falls back to the regex parser (MLB-only) on any failure so the
     # chat never breaks. See llm_query.py.
-    sport_hint = body.get("sport") if body.get("sport") in ("mlb", "nfl") else None
+    sport_hint = body.get("sport") if body.get("sport") in ("mlb", "nfl", "nba") else None
     llm_parsed = None
     try:
         llm_parsed = llm_query.parse_query_with_llm(query, today, sport_hint=sport_hint)
@@ -911,7 +932,12 @@ def api_ask():
     if not llm_parsed:
         # AI parser unavailable or couldn't make sense of it: NFL-looking questions (or any question
         # asked from the NFL tab) get the NFL keyword parser, instead of falling into the MLB-only one.
-        llm_parsed = nfl_site.parse_nfl_query_regex(query, assume_nfl=(sport_hint == "nfl"))
+        if sport_hint == "nba":
+            llm_parsed = nba_site.parse_nba_query_regex(query, assume_nba=True)
+        else:
+            llm_parsed = nfl_site.parse_nfl_query_regex(query, assume_nfl=(sport_hint == "nfl"))
+            if not llm_parsed and sport_hint != "nfl":
+                llm_parsed = nba_site.parse_nba_query_regex(query)   # a basketball question asked from the MLB tab
 
     if llm_parsed and llm_parsed["sport"] == "nfl":
         try:
@@ -927,6 +953,21 @@ def api_ask():
                              "picks": [], "message": "Request failed, try again."}), 503
         result.update(query=query, mode=llm_parsed["mode"], date=llm_parsed["date"],
                       stat_type=llm_parsed.get("stat_type"), sport="nfl")
+        return jsonify(result)
+
+    if llm_parsed and llm_parsed["sport"] == "nba":
+        try:
+            if llm_parsed["mode"] == "prop":
+                result = nba_site.build_nba_prop_response(llm_parsed["count"], llm_parsed.get("threshold"),
+                                                           llm_parsed["stat_type"], llm_parsed["player_name"])
+            else:
+                nba_date = llm_parsed["date"] if llm_parsed.get("date_raw") else None
+                result = nba_site.build_nba_picks_response(llm_parsed["mode"], llm_parsed["count"], nba_date)
+        except Exception as e:
+            return jsonify({"error": f"NBA data request failed ({type(e).__name__}) -- try again.",
+                             "picks": [], "message": "Request failed, try again."}), 503
+        result.update(query=query, mode=llm_parsed["mode"], date=llm_parsed["date"],
+                      stat_type=llm_parsed.get("stat_type"), sport="nba")
         return jsonify(result)
 
     parsed = llm_parsed if (llm_parsed and llm_parsed["sport"] == "mlb") else parse_pick_query(query, today)
@@ -1408,6 +1449,10 @@ def start_background_threads(db, season, daily_ingest=False):
     nfl_db = os.environ.get("NFL_DB_PATH", "nfl_real.db")
     nfl_season = int(os.environ.get("NFL_SEASON", datetime.date.today().year))
     nfl_site.start_nfl_background(nfl_db, nfl_season)
+
+    nba_db = os.environ.get("NBA_DB_PATH", "nba_real.db")
+    nba_season = int(os.environ.get("NBA_SEASON", 2026))
+    nba_site.start_nba_background(nba_db, nba_season)
 
 
 _REFRESH_LOCK = threading.Lock()

@@ -5,3 +5,4 @@ scikit-learn==1.7.2
 requests==2.32.3
 gunicorn==23.0.0
 tzdata==2025.2
+nba_api==1.12.0

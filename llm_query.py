@@ -27,17 +27,18 @@ MODEL = "claude-haiku-4-5-20251001"  # cheapest current model -- this is a small
 MLB_STAT_TYPES = ["hits", "home_runs", "strikeouts", "walks", "rbi", "total_bases", "pitcher_strikeouts"]
 NFL_STAT_TYPES = ["passing_yards", "passing_tds", "passing_interceptions",
                   "rushing_yards", "rushing_tds", "receiving_yards", "receiving_tds", "receptions"]
+NBA_STAT_TYPES = ["points", "rebounds", "assists", "threes", "steals", "blocks", "pra", "pr", "pa", "ra"]
 
 SYSTEM_PROMPT = f"""You turn a sports betting/picks question into JSON describing what to look up. \
 Output ONLY a single JSON object, no other text, matching this exact shape:
 
 {{
-  "sport": "mlb" or "nfl",
-  "mode": "prop" (asking about a specific player's stat) or "favorite" (asking for best team picks) or "upset" (asking for underdogs),
+  "sport": "mlb" or "nfl" or "nba",
+  "mode": "prop" (asking about a specific player's stat) or "favorite" (asking for best team picks) or "upset" (asking for underdogs) or "value" (NBA only: where the model disagrees most with the sportsbook moneyline),
   "count": integer 1-10, how many results were asked for (default 3 if not stated),
   "date": "today", "tomorrow", "yesterday", an explicit "YYYY-MM-DD", or null if not stated. For NFL, "this week" / no day named means null (the whole week's slate),
-  "stat_type": for prop mode only, one of {MLB_STAT_TYPES} for MLB or {NFL_STAT_TYPES} for NFL -- pick the closest match, or null. For NFL, a GENERAL props request that names no specific stat ("best nfl props this week") is mode "prop" with stat_type null,
-  "threshold": for prop mode only, the number asked about (e.g. "250+ yards" -> 250, "a home run" -> 1), default 1,
+  "stat_type": for prop mode only, one of {MLB_STAT_TYPES} for MLB or {NFL_STAT_TYPES} for NFL or {NBA_STAT_TYPES} for NBA (pra = points+rebounds+assists, pr = points+rebounds, pa = points+assists, ra = rebounds+assists, threes = 3-pointers made) -- pick the closest match, or null. For NFL, a GENERAL props request that names no specific stat ("best nfl props this week") is mode "prop" with stat_type null,
+  "threshold": for prop mode only, the number asked about (e.g. "250+ yards" -> 250, "a home run" -> 1, "25 points" -> 25), default 1; null for an NBA question that names no number,
   "player_name": for prop mode only, the player's name if one specific player was named, else null
 }}
 
@@ -49,6 +50,9 @@ Examples:
 
 "best nfl props this week" -> {{"sport":"nfl","mode":"prop","count":5,"date":null,"stat_type":null,"threshold":1,"player_name":null}}
 "3 best nfl picks this week" -> {{"sport":"nfl","mode":"favorite","count":3,"date":null,"stat_type":null,"threshold":1,"player_name":null}}
+"will jokic get 12 rebounds tonight" -> {{"sport":"nba","mode":"prop","count":1,"date":"today","stat_type":"rebounds","threshold":12,"player_name":"Jokic"}}
+"best nba props tonight" -> {{"sport":"nba","mode":"prop","count":5,"date":"today","stat_type":null,"threshold":null,"player_name":null}}
+"where is the model different from vegas tonight" -> {{"sport":"nba","mode":"value","count":3,"date":"today","stat_type":null,"threshold":null,"player_name":null}}
 
 If the question doesn't name a sport, assume the sport named in the note appended to it (the section of the site the user is viewing).
 If the question doesn't clearly fit, make your best guess rather than refusing."""
@@ -58,10 +62,12 @@ def _validate(parsed):
     if not isinstance(parsed, dict):
         return None
     sport = parsed.get("sport")
-    if sport not in ("mlb", "nfl"):
+    if sport not in ("mlb", "nfl", "nba"):
         return None
     mode = parsed.get("mode")
-    if mode not in ("prop", "favorite", "upset"):
+    if mode not in ("prop", "favorite", "upset", "value"):
+        mode = "favorite"
+    if mode == "value" and sport != "nba":
         mode = "favorite"
 
     try:
@@ -69,11 +75,15 @@ def _validate(parsed):
     except (TypeError, ValueError):
         count = 3
     try:
-        threshold = max(1, min(999, int(parsed.get("threshold") or 1)))
+        raw_t = parsed.get("threshold")
+        if sport == "nba":
+            threshold = None if raw_t in (None, "") else max(0.5, min(999.0, float(raw_t)))   # keep decimals / "no number named"
+        else:
+            threshold = max(1, min(999, int(raw_t or 1)))
     except (TypeError, ValueError):
-        threshold = 1
+        threshold = None if sport == "nba" else 1
 
-    valid_stats = MLB_STAT_TYPES if sport == "mlb" else NFL_STAT_TYPES
+    valid_stats = {"mlb": MLB_STAT_TYPES, "nfl": NFL_STAT_TYPES, "nba": NBA_STAT_TYPES}[sport]
     stat_type = parsed.get("stat_type")
     if stat_type not in valid_stats:
         stat_type = None
@@ -103,7 +113,7 @@ def parse_query_with_llm(query, today, sport_hint=None):
                 "model": MODEL, "max_tokens": 300, "system": SYSTEM_PROMPT,
                 "messages": [{"role": "user", "content": query + (
                     f"\n\n(Note: the user is currently viewing the {sport_hint.upper()} section of the site.)"
-                    if sport_hint in ("mlb", "nfl") else "")}],
+                    if sport_hint in ("mlb", "nfl", "nba") else "")}],
             },
             timeout=12,
         )
