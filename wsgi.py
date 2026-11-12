@@ -26,6 +26,9 @@ SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "mlb_rea
 NFL_DB = os.environ.get("NFL_DB_PATH", "nfl_real.db")
 NFL_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "nfl_real.db")
 
+NCAAB_DB = os.environ.get("NCAAB_DB_PATH", "ncaab_real.db")
+NCAAB_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "ncaab_real.db")
+
 NBA_DB = os.environ.get("NBA_DB_PATH", "nba_real.db")
 NBA_SEED = os.path.join(os.path.dirname(os.path.abspath(__file__)), "seed", "nba_real.db")
 
@@ -52,6 +55,10 @@ def _nfl_db_needs_reseed():
 if not os.path.exists(NFL_DB) or _nfl_db_needs_reseed():
     os.makedirs(os.path.dirname(os.path.abspath(NFL_DB)), exist_ok=True)
     shutil.copy(NFL_SEED, NFL_DB)
+
+if not os.path.exists(NCAAB_DB) and os.path.exists(NCAAB_SEED):
+    os.makedirs(os.path.dirname(os.path.abspath(NCAAB_DB)), exist_ok=True)
+    shutil.copy(NCAAB_SEED, NCAAB_DB)
 
 if not os.path.exists(NBA_DB) and os.path.exists(NBA_SEED):
     # The seed is a snapshot of everything stats.nba.com / ESPN gave us when it was built; the app then

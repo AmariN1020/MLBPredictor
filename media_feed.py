@@ -26,14 +26,16 @@ import requests
 
 TTL_SECONDS = 600
 HEADERS = {"User-Agent": "Mozilla/5.0 (GametimePicks)"}
-SPORTS = ("mlb", "nfl", "nba")
+SPORTS = ("mlb", "nfl", "nba", "ncaab")
 
 ESPN_NEWS = {
     "mlb": "https://site.api.espn.com/apis/site/v2/sports/baseball/mlb/news",
     "nfl": "https://site.api.espn.com/apis/site/v2/sports/football/nfl/news",
     "nba": "https://site.api.espn.com/apis/site/v2/sports/basketball/nba/news",
+    "ncaab": "https://site.api.espn.com/apis/site/v2/sports/basketball/mens-college-basketball/news",
 }
-YAHOO_RSS = {s: f"https://sports.yahoo.com/{s}/rss/" for s in SPORTS}
+_YAHOO_PATH = {"ncaab": "college-basketball"}
+YAHOO_RSS = {s: "https://sports.yahoo.com/%s/rss/" % _YAHOO_PATH.get(s, s) for s in SPORTS}
 
 _lock = threading.Lock()
 _cache = {}  # (kind, sport) -> (fetched_at, value)

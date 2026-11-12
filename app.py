@@ -48,10 +48,12 @@ app = Flask(__name__)
 
 import nfl_site
 import nba_site
+import ncaab_site
 import llm_query
 import media_feed
 nfl_site.register_nfl_routes(app)
 nba_site.register_nba_routes(app)
+ncaab_site.register_ncaab_routes(app)
 
 
 @app.route("/api/media/<sport>")
@@ -923,7 +925,7 @@ def api_ask():
     # LLM parser first (only if a key is configured) -- handles much broader phrasing
     # across both sports; falls back to the regex parser (MLB-only) on any failure so the
     # chat never breaks. See llm_query.py.
-    sport_hint = body.get("sport") if body.get("sport") in ("mlb", "nfl", "nba") else None
+    sport_hint = body.get("sport") if body.get("sport") in ("mlb", "nfl", "nba", "ncaab") else None
     llm_parsed = None
     try:
         llm_parsed = llm_query.parse_query_with_llm(query, today, sport_hint=sport_hint)
@@ -932,12 +934,15 @@ def api_ask():
     if not llm_parsed:
         # AI parser unavailable or couldn't make sense of it: NFL-looking questions (or any question
         # asked from the NFL tab) get the NFL keyword parser, instead of falling into the MLB-only one.
-        if sport_hint == "nba":
-            llm_parsed = nba_site.parse_nba_query_regex(query, assume_nba=True)
+        if sport_hint == "ncaab":
+            llm_parsed = ncaab_site.parse_ncaab_query_regex(query, assume=True)
+        elif sport_hint == "nba":
+            # "college basketball" typed on the NBA tab means college, not the NBA
+            llm_parsed = ncaab_site.parse_ncaab_query_regex(query) or nba_site.parse_nba_query_regex(query, assume_nba=True)
         else:
             llm_parsed = nfl_site.parse_nfl_query_regex(query, assume_nfl=(sport_hint == "nfl"))
             if not llm_parsed and sport_hint != "nfl":
-                llm_parsed = nba_site.parse_nba_query_regex(query)   # a basketball question asked from the MLB tab
+                llm_parsed = ncaab_site.parse_ncaab_query_regex(query) or nba_site.parse_nba_query_regex(query)   # a basketball question asked from another tab
 
     if llm_parsed and llm_parsed["sport"] == "nfl":
         try:
@@ -953,6 +958,16 @@ def api_ask():
                              "picks": [], "message": "Request failed, try again."}), 503
         result.update(query=query, mode=llm_parsed["mode"], date=llm_parsed["date"],
                       stat_type=llm_parsed.get("stat_type"), sport="nfl")
+        return jsonify(result)
+
+    if llm_parsed and llm_parsed["sport"] == "ncaab":
+        try:
+            cbb_date = llm_parsed["date"] if llm_parsed.get("date_raw") else None
+            result = ncaab_site.build_ncaab_picks_response(llm_parsed["mode"], llm_parsed["count"], cbb_date)
+        except Exception as e:
+            return jsonify({"error": f"College basketball request failed ({type(e).__name__}) -- try again.",
+                             "picks": [], "message": "Request failed, try again."}), 503
+        result.update(query=query, mode=llm_parsed["mode"], date=llm_parsed["date"], stat_type=None, sport="ncaab")
         return jsonify(result)
 
     if llm_parsed and llm_parsed["sport"] == "nba":
@@ -1453,6 +1468,10 @@ def start_background_threads(db, season, daily_ingest=False):
     nba_db = os.environ.get("NBA_DB_PATH", "nba_real.db")
     nba_season = int(os.environ.get("NBA_SEASON", 2026))
     nba_site.start_nba_background(nba_db, nba_season)
+
+    ncaab_db = os.environ.get("NCAAB_DB_PATH", "ncaab_real.db")
+    ncaab_season = int(os.environ.get("NCAAB_SEASON", 2026))
+    ncaab_site.start_ncaab_background(ncaab_db, ncaab_season)
 
 
 _REFRESH_LOCK = threading.Lock()

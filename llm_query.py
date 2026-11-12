@@ -33,8 +33,8 @@ SYSTEM_PROMPT = f"""You turn a sports betting/picks question into JSON describin
 Output ONLY a single JSON object, no other text, matching this exact shape:
 
 {{
-  "sport": "mlb" or "nfl" or "nba",
-  "mode": "prop" (asking about a specific player's stat) or "favorite" (asking for best team picks) or "upset" (asking for underdogs) or "value" (NBA only: where the model disagrees most with the sportsbook moneyline),
+  "sport": "mlb" or "nfl" or "nba" or "ncaab" (men's college basketball -- team picks only, there are no college props),
+  "mode": "prop" (asking about a specific player's stat) or "favorite" (asking for best team picks) or "upset" (asking for underdogs) or "value" (NBA and college basketball only: where the model disagrees most with the sportsbook moneyline),
   "count": integer 1-10, how many results were asked for (default 3 if not stated),
   "date": "today", "tomorrow", "yesterday", an explicit "YYYY-MM-DD", or null if not stated. For NFL, "this week" / no day named means null (the whole week's slate),
   "stat_type": for prop mode only, one of {MLB_STAT_TYPES} for MLB or {NFL_STAT_TYPES} for NFL or {NBA_STAT_TYPES} for NBA (pra = points+rebounds+assists, pr = points+rebounds, pa = points+assists, ra = rebounds+assists, threes = 3-pointers made) -- pick the closest match, or null. For NFL, a GENERAL props request that names no specific stat ("best nfl props this week") is mode "prop" with stat_type null,
@@ -52,6 +52,7 @@ Examples:
 "3 best nfl picks this week" -> {{"sport":"nfl","mode":"favorite","count":3,"date":null,"stat_type":null,"threshold":1,"player_name":null}}
 "will jokic get 12 rebounds tonight" -> {{"sport":"nba","mode":"prop","count":1,"date":"today","stat_type":"rebounds","threshold":12,"player_name":"Jokic"}}
 "best nba props tonight" -> {{"sport":"nba","mode":"prop","count":5,"date":"today","stat_type":null,"threshold":null,"player_name":null}}
+"best college basketball picks tonight" -> {{"sport":"ncaab","mode":"favorite","count":5,"date":"today","stat_type":null,"threshold":null,"player_name":null}}
 "where is the model different from vegas tonight" -> {{"sport":"nba","mode":"value","count":3,"date":"today","stat_type":null,"threshold":null,"player_name":null}}
 
 If the question doesn't name a sport, assume the sport named in the note appended to it (the section of the site the user is viewing).
@@ -62,12 +63,12 @@ def _validate(parsed):
     if not isinstance(parsed, dict):
         return None
     sport = parsed.get("sport")
-    if sport not in ("mlb", "nfl", "nba"):
+    if sport not in ("mlb", "nfl", "nba", "ncaab"):
         return None
     mode = parsed.get("mode")
     if mode not in ("prop", "favorite", "upset", "value"):
         mode = "favorite"
-    if mode == "value" and sport != "nba":
+    if mode == "value" and sport not in ("nba", "ncaab"):
         mode = "favorite"
 
     try:
@@ -76,14 +77,14 @@ def _validate(parsed):
         count = 3
     try:
         raw_t = parsed.get("threshold")
-        if sport == "nba":
+        if sport in ("nba", "ncaab"):
             threshold = None if raw_t in (None, "") else max(0.5, min(999.0, float(raw_t)))   # keep decimals / "no number named"
         else:
             threshold = max(1, min(999, int(raw_t or 1)))
     except (TypeError, ValueError):
-        threshold = None if sport == "nba" else 1
+        threshold = None if sport in ("nba", "ncaab") else 1
 
-    valid_stats = {"mlb": MLB_STAT_TYPES, "nfl": NFL_STAT_TYPES, "nba": NBA_STAT_TYPES}[sport]
+    valid_stats = {"mlb": MLB_STAT_TYPES, "nfl": NFL_STAT_TYPES, "nba": NBA_STAT_TYPES, "ncaab": []}[sport]
     stat_type = parsed.get("stat_type")
     if stat_type not in valid_stats:
         stat_type = None
@@ -113,7 +114,7 @@ def parse_query_with_llm(query, today, sport_hint=None):
                 "model": MODEL, "max_tokens": 300, "system": SYSTEM_PROMPT,
                 "messages": [{"role": "user", "content": query + (
                     f"\n\n(Note: the user is currently viewing the {sport_hint.upper()} section of the site.)"
-                    if sport_hint in ("mlb", "nfl", "nba") else "")}],
+                    if sport_hint in ("mlb", "nfl", "nba", "ncaab") else "")}],
             },
             timeout=12,
         )

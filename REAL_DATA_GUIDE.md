@@ -370,3 +370,29 @@ NFL game cards and the game detail now show DraftKings' spread, total and moneyl
 - The detail view's caution line uses real season numbers from the NFL tracker (sportsbook favorite 69% vs. model 61% on the same 88 games
   since Oct 1 when tested).
 - NOT done: an NFL "value" chat question and ROI at the moneylines in the NFL track record.
+
+## Men's college basketball (NCAAB) added (2026-11-12)
+
+A fourth sport: Home picks (with filters + search), Track record, Teams (365 teams, conference filter, search), Live scores, News, and an AP Top 25
+rail card. **No player props, no injuries tab** (ESPN has no college injury report; a props board was not requested).
+
+**Source:** ESPN only (no key, nothing new to deploy). The NCAA API (`henrygd/ncaa-api`) was checked and works, but it adds nothing we need for team picks and
+its public instance is capped at 3 requests/second; it would only matter for box-score stats (one call per game), which a later version could add by self-hosting it.
+
+**Files:** `ingest_ncaab_stats.py` (raw results stored once in `results`; one `CbbEngine` replays them for training AND live predictions; closing lines from ESPN),
+`train_on_ncaab_data.py`, `ncaab_live_scores.py`, `ncaab_site.py`, `market_math.py`; data in `seed/ncaab_real.db` (13 MB: 43,282 D1 games 2018-19 on, 11.5k with real closing lines).
+
+**Findings (measured, don't relitigate without new data):**
+- Score-based model (Elo + scoring margin + schedule strength + conference-game flag...): walk-forward 2021-26 accuracy **72.0%**; Elo and margin do nearly all
+  the work; AP rank and rest add nothing once those are known.
+- On the 11,499 games with real closing moneylines: model **71.5%**, sportsbook **72.7%**, the sportsbook ahead every season. Blending gives the model ~0 weight.
+- **The more the model disagrees with the market, the more often the market is right:** at a 4+ pt gap the model's side wins 44.2% (58% of games), 8+ 41.3%, 12+ 35.8%
+  (15% of games), 16+ 32.3%; when they pick different winners the model wins 44.1%. Flat-betting every model pick at real prices: -2.9% ROI. The "Model != market" flag uses 12 pts.
+- Early-season games (teams with few D1 games) are NOT less accurate (83% with zero D1 games played; mostly mismatches), so there is no "too early" guard.
+- Only ~23 of a day's ~30 games (and almost none more than a day out) have a line, so "With lines" is the default filter and tomorrow's slate falls back to all games.
+
+**Bugs found and fixed along the way:** rank "None" turned into NaN after a SQLite round-trip and poisoned the rank feature; a refresh that only fetches lines from `odds_from_year`
+on would have *erased* older seasons' stored lines (real_games is rewritten whole) -- stored lines are now always kept; a nested f-string that only works on Python 3.12+ (Render runs 3.11);
+and the shared Teams grid kept the previous sport's teams after switching sports (every sport's "loaded" flag is now reset on a switch).
+
+**Refresh:** `python3 ingest_ncaab_stats.py --db ncaab_real.db` (incremental: re-reads the last few days, replays, keeps stored lines; add `--full` for everything).

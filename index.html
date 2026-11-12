@@ -213,7 +213,7 @@
   .btn { background: var(--accent); color: #fff; border: 0; border-radius: 12px; padding: 12px 20px; font-weight: 700; }
   .btn:hover { filter: brightness(1.08); } .btn:disabled { opacity: .55; cursor: default; }
   .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
-  .chip { background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: .84rem;
+  .chip { white-space: nowrap; background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 7px 14px; font-size: .84rem;
     font-weight: 600; color: var(--text-2); }
   .chip:hover { border-color: var(--accent); color: var(--accent); }
   .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
@@ -353,7 +353,8 @@
   .news-card h3 { font-size: .98rem; line-height: 1.3; font-weight: 700; }
   .news-card p { font-size: .84rem; color: var(--text-2); line-height: 1.45; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
   .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: .66rem; font-weight: 800; letter-spacing: .05em; background: var(--surface-2); color: var(--text-2); }
-  .tag.mlb { background: #e5eefc; color: #1b4fa8; } .tag.nfl { background: #e3f3e8; color: #17703a; } .tag.nba { background: #fdece0; color: #b4500d; }
+  .tag.mlb { background: #e5eefc; color: #1b4fa8; } .tag.nfl { background: #e3f3e8; color: #17703a; } .tag.nba { background: #fdece0; color: #b4500d; } .tag.ncaab { background: #efe7fb; color: #5b2fa3; }
+  .rk { font-size: .72rem; font-weight: 800; color: var(--accent); }
 
   @media (max-width: 1060px) {
     .home-grid { grid-template-columns: minmax(0, 1fr); }
@@ -381,7 +382,7 @@
 <header class="topbar">
   <div class="wrap">
     <div class="brand"><div class="mark">&#9918;</div><span class="t">GametimePicks</span></div>
-    <div class="seg" id="sportSwitch" style="margin-right:4px;"><button data-sport="mlb" class="on">MLB</button><button data-sport="nfl">NFL</button><button data-sport="nba">NBA</button></div>
+    <div class="seg" id="sportSwitch" style="margin-right:4px;"><button data-sport="mlb" class="on">MLB</button><button data-sport="nfl">NFL</button><button data-sport="nba">NBA</button><button data-sport="ncaab">NCAAB</button></div>
     <nav class="tabs" id="tabs">
       <button class="tab active" data-page="today">Home</button>
       <button class="tab" data-page="record">Track record</button>
@@ -437,7 +438,12 @@
     <div class="section">
       <div class="section-head"><h2>All games <span class="faint small" id="gameCount"></span></h2>
         <span class="small faint hint">Tap a game for the full breakdown</span></div>
+      <div class="newsbar ncaab-only" id="cbbBar" style="display:none">
+        <div class="chips" id="cbbFilter"><button class="chip on" data-f="lined">With lines</button><button class="chip" data-f="top25">Top 25</button><button class="chip" data-f="all">All games</button></div>
+        <input type="text" id="cbbSearch" placeholder="Search a team&hellip;" autocomplete="off">
+      </div>
       <div class="game-grid" id="gameGrid"><div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div></div>
+      <div style="text-align:center;margin-top:16px"><button class="btn ncaab-only" id="cbbMore" style="display:none;width:auto">Show more games</button></div>
     </div>
 
     <div class="section">
@@ -468,7 +474,11 @@
         <div id="newsList"></div>
         <div class="src">News from ESPN &middot; see the News tab for more</div>
       </div>
-      <div class="sb-card nflnba-only" style="display:none">
+      <div class="sb-card" data-sports="ncaab" style="display:none">
+        <h3>AP Top 25</h3>
+        <div id="sbRank"><div class="sb-empty">Loading…</div></div>
+      </div>
+      <div class="sb-card" data-sports="nfl nba ncaab" style="display:none">
         <h3 id="sbOddsTitle">This week's odds</h3>
         <div id="sbOdds"><div class="sb-empty">Loading…</div></div>
       </div>
@@ -505,6 +515,10 @@
   <section class="page" id="page-teams">
     <div class="page-head"><div><h1>Teams</h1>
       <p class="lede">Pick a team to see its schedule, results and roster stats.</p></div></div>
+    <div class="newsbar ncaab-only" id="cbbTeamBar" style="display:none">
+      <select id="cbbConf" style="font:inherit;padding:9px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface);color:var(--text)"><option value="all">All conferences</option></select>
+      <input type="text" id="cbbTeamSearch" placeholder="Search a team&hellip;" autocomplete="off" style="flex:1">
+    </div>
     <div class="team-grid" id="teamGrid"><div class="skeleton"></div></div>
     <div class="card" id="teamDetail"></div>
   </section>
@@ -513,6 +527,9 @@
   <section class="page" id="page-live">
     <div class="page-head"><div><h1>Live scores</h1>
       <p class="lede">Today's games, updating every 20 seconds. <span id="liveUpdated" class="faint"></span></p></div></div>
+    <div class="chips ncaab-only" id="cbbLiveFilter" style="display:none;margin-bottom:14px">
+      <button class="chip" data-f="live">Live now</button><button class="chip" data-f="lined">With lines</button><button class="chip" data-f="top25">Top 25</button><button class="chip" data-f="all">All</button>
+    </div>
     <div class="game-grid" id="liveGrid"><div class="skeleton"></div></div>
     <div class="section nfl-only" id="nflScoringFeed" style="display:none"></div>
   </section>
@@ -591,7 +608,7 @@
     <div class="newsbar">
       <div class="chips" id="newsSport">
         <button class="chip on" data-s="all">All</button><button class="chip" data-s="mlb">MLB</button>
-        <button class="chip" data-s="nfl">NFL</button><button class="chip" data-s="nba">NBA</button>
+        <button class="chip" data-s="nfl">NFL</button><button class="chip" data-s="nba">NBA</button><button class="chip" data-s="ncaab">NCAAB</button>
       </div>
       <input type="text" id="newsSearch" placeholder="Search headlines&hellip;" autocomplete="off">
     </div>
@@ -660,7 +677,7 @@ function showPage(name) {
     // sport was switched while already sitting on this page, a stale interval would
     // otherwise keep calling the OTHER sport's load function every 20s forever.
     if (livePoll) { clearInterval(livePoll); livePoll = null; }
-    const loadFn = SPORT === 'mlb' ? loadLive : SPORT === 'nfl' ? loadNflLive : loadNbaLive;
+    const loadFn = SPORT === 'mlb' ? loadLive : SPORT === 'nfl' ? loadNflLive : SPORT === 'ncaab' ? loadCbbLive : loadNbaLive;
     loadFn();
     livePoll = setInterval(loadFn, 20000);
   } else if (livePoll) { clearInterval(livePoll); livePoll = null; }
@@ -779,13 +796,14 @@ function renderDay(date) {
   }
 }
 function shiftDay(n) {
+  if (SPORT === 'ncaab') { shiftCbbDay(n); return; }
   if (SPORT === 'nba') { shiftNbaDay(n); return; }
   const d = new Date(selected + 'T12:00:00'); d.setDate(d.getDate() + n);
   selected = d.toISOString().slice(0, 10); renderDay(selected);
 }
 $('prevDay').onclick = () => shiftDay(-1);
 $('nextDay').onclick = () => shiftDay(1);
-$('todayBtn').onclick = () => { if (SPORT === 'nba') { nbaGoToday(); return; } selected = TODAY; renderDay(selected); };
+$('todayBtn').onclick = () => { if (SPORT === 'ncaab') { loadCbbGames(); return; } if (SPORT === 'nba') { nbaGoToday(); return; } selected = TODAY; renderDay(selected); };
 
 async function loadGames() {
   const data = await getJSON('/api/games');
@@ -859,6 +877,10 @@ async function askPicks(q) {
 $('pickBtn').onclick = () => askPicks();
 $('pickQuery').addEventListener('keydown', e => { if (e.key === 'Enter') askPicks(); });
 const CHIP_SETS = {
+  ncaab: [
+    ['Top picks tonight', 'best college basketball picks tonight'], ['Best upset', 'college basketball upset tonight'],
+    ['Model vs Vegas', 'where is the model different from vegas tonight college basketball'], ['Top 3 picks', 'top 3 college basketball picks tonight'],
+  ],
   nba: [
     ['Top picks tonight', 'best nba picks tonight'], ['Best upset', 'best nba upset tonight'],
     ['Model vs Vegas', 'where is the model different from vegas tonight'], ['Best props tonight', 'best nba props tonight'],
@@ -883,6 +905,7 @@ const CHIP_SETS = {
   ],
 };
 const CHAT_PLACEHOLDERS = {
+  ncaab: 'Try "best college basketball picks tonight" (team picks only — no player props for college)',
   nba: 'Try "best nba props tonight" or "will Jokic get 12 rebounds"',
   mlb: 'Try "best chance for a home run today"',
   nfl: 'Try "best nfl props this week" or "will Gibbs run for 80+ yards"',
@@ -1507,6 +1530,13 @@ async function loadForSport() {
     loadGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
     loadRecord().then(() => renderDay(selected)).catch(() => {});
     if (!teamsLoaded) { teamsLoaded = true; loadTeams(); }
+  } else if (SPORT === 'ncaab') {
+    $('todayTitle').textContent = 'Loading…';
+    CBB.filter = null; CBB.q = ''; $('cbbSearch').value = '';
+    loadCbbGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
+    loadCbbRecord().then(() => { if (CBB.date) renderCbbDay(); }).catch(() => { $('recordBody').innerHTML = '<div class="card empty">Couldn’t load the track record — please refresh.</div>'; });
+    if (!CBB.teamsLoaded) { CBB.teamsLoaded = true; loadCbbTeams(); }
+    loadCbbSidebar();
   } else if (SPORT === 'nba') {
     $('todayTitle').textContent = 'Loading…';
     loadNbaGames().catch(() => { $('gameGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load games — please refresh.</div>'; });
@@ -1523,11 +1553,14 @@ async function loadForSport() {
   document.querySelectorAll('.nfl-only').forEach(el => el.style.display = SPORT === 'nfl' ? '' : 'none');
   document.querySelectorAll('.mlb-only').forEach(el => el.style.display = SPORT === 'mlb' ? '' : 'none');
   document.querySelectorAll('.nba-only').forEach(el => el.style.display = SPORT === 'nba' ? '' : 'none');
-  document.querySelectorAll('.nflnba-only').forEach(el => el.style.display = SPORT === 'mlb' ? 'none' : '');
+  document.querySelectorAll('.nflnba-only').forEach(el => el.style.display = (SPORT === 'nfl' || SPORT === 'nba') ? '' : 'none');
+  document.querySelectorAll('.ncaab-only').forEach(el => el.style.display = SPORT === 'ncaab' ? '' : 'none');
+  document.querySelectorAll('[data-sports]').forEach(el => el.style.display = el.dataset.sports.split(' ').includes(SPORT) ? '' : 'none');
   document.querySelectorAll('.mlbnba-only').forEach(el => el.style.display = SPORT === 'nfl' ? 'none' : '');
   const LEDE = { mlb: 'Who is most likely to win each game, based on how the teams have played and who is pitching.',
                  nfl: 'Who is most likely to win each game, based on how the teams have played so far this season.',
-                 nba: 'Who is most likely to win, with the sportsbook’s own numbers beside ours — and the reasons behind each pick.' };
+                 nba: 'Who is most likely to win, with the sportsbook’s own numbers beside ours — and the reasons behind each pick.',
+                 ncaab: 'Men’s Division I picks with the sportsbook’s numbers beside ours. A day can have 150+ games, so start with the ones that have lines.' };
   $('todayLede').textContent = LEDE[SPORT];
   if (SPORT === 'nfl') $('sbOddsTitle').textContent = 'This week’s odds';
 }
@@ -1535,7 +1568,8 @@ document.getElementById('sportSwitch').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.classList.contains('on')) return;
   document.querySelectorAll('#sportSwitch button').forEach(x => x.classList.toggle('on', x === b));
   SPORT = b.dataset.sport;
-  teamsLoaded = false; document.getElementById('teamDetail').style.display = 'none';
+  teamsLoaded = false; NFL_LOADED.teams = false; NBA_LOADED.teams = false; CBB.teamsLoaded = false;
+  document.getElementById('teamDetail').style.display = 'none';
   loadForSport();
   // Re-run the current page's own load logic for the new sport -- it's normally only
   // triggered by tab navigation (showPage), so without this, switching sport while
@@ -1585,6 +1619,7 @@ async function loadTicker() {
   try {
     if (sport === 'mlb') tiles = mlbTicker((await getJSON('/api/live')).games || []);
     else if (sport === 'nfl') { const d = await getJSON('/api/nfl/live'); tiles = d.available ? nflTicker(d.games || []) : []; }
+    else if (sport === 'ncaab') { const d = await getJSON('/api/ncaab/live'); tiles = d.available ? cbbTicker(d.games || []) : []; }
     else { const d = await getJSON('/api/nba/live'); tiles = d.available ? nbaTicker((d.games || []).slice().sort((a, b) => a.date.localeCompare(b.date))) : []; }
   } catch (e) { return; }                                  // keep whatever is already showing
   if (seq !== tickerSeq || sport !== SPORT) return;        // a newer request, or a sport switch, won the race
@@ -2107,6 +2142,353 @@ function nbaTicker(games) {
     return { live, fin, status: live ? (g.detail || 'Live') : fin ? 'Final' : startTime(g.date), go: 'nba:' + g.event_id,
       away: { icon: icon(g.away_team), name: g.away_name, score: started ? g.away_score : null, lose: fin && g.away_score < g.home_score },
       home: { icon: icon(g.home_team), name: g.home_name, score: started ? g.home_score : null, lose: fin && g.home_score < g.away_score } };
+  });
+}
+
+/* ==================== COLLEGE BASKETBALL (men's D1) ==================== */
+const CBB = { today: '', date: '', dates: [], games: [], filter: null, q: '', shown: 30, rec: null, teams: [], teamsLoaded: false, conf: 'all' };
+const CBB_PAGE = 30;
+const cbbColor = c => {                      // very light or very dark team colours vanish on the page: swap them for slate
+  const n = parseInt(String(c || '').replace('#', ''), 16);
+  if (Number.isNaN(n)) return '#64748b';
+  const l = ((n >> 16) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 255000;
+  return (l > 0.85 || l < 0.05) ? '#64748b' : c;
+};
+const cbbLogo = (t, px = 34, extra = '') => `<img class="nba-logo" style="width:${px}px;height:${px}px;${extra}" src="${esc(safeUrl(t.logo))}" alt="" onerror="this.style.visibility='hidden'">`;
+const rkBadge = t => t.rank ? `<span class="rk">#${t.rank}</span> ` : '';
+function cbbConf(p) {                        // college favorites are routinely 80-95%, so the labels sit higher still
+  if (p >= 0.88) return { label: 'Heavy favorite', cls: 'c-strong' };
+  if (p >= 0.75) return { label: 'Strong pick', cls: 'c-solid' };
+  if (p >= 0.62) return { label: 'Lean', cls: 'c-lean' };
+  return { label: 'Toss-up', cls: 'c-toss' };
+}
+const hasLine = g => g.market && (g.market.prob_home != null || g.market.spread);
+
+function cbbTeamRow(t, prob, fav, score, dim) {
+  return `<div class="team ${fav ? 'fav' : ''}">${cbbLogo(t)}
+    <div class="info"><div class="nm">${rkBadge(t)}${esc(t.name)}</div><div class="meta">${esc(t.record || '')}</div></div>
+    ${score !== undefined ? `<div class="score-big ${dim ? 'lose-dim' : ''}">${score}</div>` : (prob == null ? '' : `<div class="pct">${pct(prob)}</div>`)}</div>`;
+}
+function cbbBars(g) {
+  const m = g.market || {}, a = cbbColor(g.away.color), h = cbbColor(g.home.color);
+  const track = (lab, ph) => `<div class="row"><span class="lab">${lab}</span><div class="track" style="display:flex"><span style="width:${((1 - ph) * 100).toFixed(1)}%;background:${a}"></span><span style="width:${(ph * 100).toFixed(1)}%;background:${h}"></span></div></div>`;
+  if (m.prob_home == null) return `<div class="probbar"><span style="width:${((1 - g.home_win_prob) * 100).toFixed(1)}%;background:${a}"></span><span style="width:${(g.home_win_prob * 100).toFixed(1)}%;background:${h}"></span></div>`;
+  return `<div class="dual">${track('Model', g.home_win_prob)}${track('Market', m.prob_home)}</div>`;
+}
+const cbbBadges = g => [g.neutral ? '<span class="badge b-neutral">Neutral site</span>' : '',
+  (g.market && g.market.value_side) ? '<span class="badge disagree" title="The model and the sportsbook pick different winners or are 12+ points apart. At that size the sportsbook has been right far more often.">Model ≠ market</span>' : ''].filter(Boolean).join(' ');
+
+function cbbGameCard(g) {
+  const click = `onclick="openCbbGame('${esc(g.event_id)}')"`;
+  if (g.state === 'in' || g.state === 'post') {
+    const live = g.state === 'in', fin = g.state === 'post';
+    const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${esc(g.detail || '')}</span>` : '<span class="badge b-neutral">Final</span>';
+    return `<div class="game" ${click}><div class="game-top">${status}</div>
+      ${cbbTeamRow(g.away, null, false, g.away_score, fin && g.away_score < g.home_score)}${cbbTeamRow(g.home, null, false, g.home_score, fin && g.home_score < g.away_score)}${marketLine(g)}</div>`;
+  }
+  const when = `<span class="small faint">${startTime(g.start)}</span>`;
+  if (!g.available) {
+    return `<div class="game" ${click}><div class="game-top">${cbbBadges(g) || '<span></span>'}${when}</div>
+      ${cbbTeamRow(g.away, null, false)}${cbbTeamRow(g.home, null, false)}<div class="waiting">${esc(g.reason || '')}</div>${marketLine(g)}</div>`;
+  }
+  const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = cbbConf(favP), fav = favHome ? g.home : g.away;
+  return `<div class="game" ${click}>
+    <div class="game-top"><span><span class="badge ${conf.cls}">${conf.label}</span> ${cbbBadges(g)}</span>${when}</div>
+    ${cbbTeamRow(g.away, 1 - hp, !favHome)}${cbbBars(g)}${cbbTeamRow(g.home, hp, favHome)}
+    <div class="game-foot"><span>Pick: <b>${esc(fav.short)}</b></span><span class="faint">Details ›</span></div>${marketLine(g)}</div>`;
+}
+function cbbFeatCard(g, i) {
+  const favHome = g.home_win_prob >= 0.5, t = favHome ? g.home : g.away, o = favHome ? g.away : g.home, favP = favHome ? g.home_win_prob : 1 - g.home_win_prob;
+  const conf = cbbConf(favP), m = g.market || {};
+  const mk = m.prob_home == null ? '' : `<small style="display:block;color:var(--text-3);font-weight:600;font-size:.7rem">sportsbook ${pct(favHome ? m.prob_home : 1 - m.prob_home)}</small>`;
+  return `<div class="feat" style="--team:${cbbColor(t.color)}" onclick="openCbbGame('${esc(g.event_id)}')">
+    <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i + 1}</span><span class="badge ${conf.cls}">${conf.label}</span></div>
+    <div class="pick-line">${cbbLogo(t, 52)}<div><div class="pick-name">${rkBadge(t)}${esc(t.name)}</div><div class="pick-sub">${favHome ? 'vs' : 'at'} ${rkBadge(o)}${esc(o.name)}</div></div>
+      <div class="big-pct">${pct(favP)}<small>our chance to win</small>${mk}</div></div>
+    <div class="why">${esc(g.summary || '')}</div></div>`;
+}
+function cbbFinishedCard(r) {
+  const awayWon = r.away_score > r.home_score;
+  const row = (id, name, score, dim) => `<div class="team"><div class="info"><div class="nm">${esc(name)}</div></div><div class="score-big ${dim ? 'lose-dim' : ''}">${score}</div></div>`;
+  return `<div class="game" style="cursor:default"><div class="game-top"><span class="badge b-neutral">Final</span><span class="badge ${r.correct ? 'b-hit' : 'b-miss'}">${r.correct ? 'Pick hit' : 'Pick missed'}</span></div>
+    ${row(r.away_id, r.away, r.away_score, !awayWon)}${row(r.home_id, r.home, r.home_score, awayWon)}
+    <div class="game-foot"><span>Our pick: <b>${esc(r.pick)}</b> (${pct(r.pick_prob)})</span><span class="faint">${r.market_prob != null ? 'sportsbook ' + pct(r.market_prob) : ''}</span></div></div>`;
+}
+
+/* ---------- home: a day's slate, with filters (a day can have 150+ games) ---------- */
+function cbbEff() { return (CBB.filter === 'lined' && !CBB.games.some(hasLine) && CBB.games.length) ? 'all' : CBB.filter; }
+function cbbVisible() {
+  const q = CBB.q.trim().toLowerCase();
+  let gs = CBB.games.slice();
+  if (cbbEff() === 'lined') gs = gs.filter(hasLine);
+  else if (cbbEff() === 'top25') gs = gs.filter(g => g.home.rank || g.away.rank);
+  if (q) gs = gs.filter(g => `${g.home.name} ${g.away.name} ${g.home.abbr} ${g.away.abbr}`.toLowerCase().includes(q));
+  const rk = g => Math.min(g.home.rank || 99, g.away.rank || 99);
+  return gs.sort((a, b) => (b.state === 'in') - (a.state === 'in') || a.start.localeCompare(b.start) || rk(a) - rk(b));
+}
+function renderCbbDay() {
+  const date = CBB.date, day = CBB.games;
+  $('dateLabel').textContent = date === CBB.today ? 'Today · ' + prettyDate(date) : prettyDate(date);
+  $('todayTitle').textContent = date === CBB.today ? "Today's college basketball" : 'College basketball · ' + prettyDate(date, true);
+  const past = ((CBB.rec && CBB.rec.recent) || []).filter(r => r.date === date);
+  const lined = day.filter(hasLine).length, top = day.filter(g => g.home.rank || g.away.rank).length;
+  if (CBB.filter === null) CBB.filter = lined ? 'lined' : 'all';
+  document.querySelectorAll('#cbbFilter .chip').forEach(c => {
+    c.classList.toggle('on', c.dataset.f === cbbEff());
+    c.textContent = { lined: `With lines (${lined})`, top25: `Top 25 (${top})`, all: `All games (${day.length})` }[c.dataset.f];
+  });
+  const open = day.filter(g => g.available && g.state === 'pre' && g.market && g.market.prob_home != null && Math.max(g.home_win_prob, 1 - g.home_win_prob) <= 0.93)
+    .sort((a, b) => Math.abs(b.home_win_prob - .5) - Math.abs(a.home_win_prob - .5)).slice(0, 3);
+  $('featured').innerHTML = open.length ? open.map(cbbFeatCard).join('')
+    : `<div class="card empty" style="grid-column:1/-1">${date < CBB.today ? 'This day is in the past — results are below.' : (day.length ? 'No open picks with a sportsbook line for this day yet — lines usually post the morning of the game.' : 'No games listed for this day.')}</div>`;
+  $('gameCount').textContent = day.length ? `· ${day.length} games` : (past.length ? `· ${past.length} with lines` : '');
+  $('gameGrid').classList.add('game-grid');
+  if (day.length) {
+    const vis = cbbVisible();
+    $('gameGrid').innerHTML = vis.slice(0, CBB.shown).map(cbbGameCard).join('') || '<div class="card empty" style="grid-column:1/-1">No games match.</div>';
+    $('cbbMore').style.display = vis.length > CBB.shown ? '' : 'none';
+    $('cbbMore').textContent = `Show more games (${vis.length - CBB.shown} left)`;
+  } else {
+    $('cbbMore').style.display = 'none';
+    $('gameGrid').innerHTML = past.length ? past.map(cbbFinishedCard).join('')
+      : `<div class="card empty" style="grid-column:1/-1">${date < CBB.today ? 'No results saved for this day.' : 'No games listed for this day.'}</div>`;
+  }
+}
+async function loadCbbGames(date) {
+  const d = await getJSON('/api/ncaab/games' + (date ? '?date=' + date : ''));
+  if (!d.ready) {
+    $('featured').innerHTML = '<div class="card empty" style="grid-column:1/-1">College basketball data is still loading — check back in a minute.</div>';
+    $('gameGrid').innerHTML = ''; return;
+  }
+  CBB.today = d.today; CBB.date = d.date; CBB.dates = d.dates; CBB.games = d.games; CBB.shown = CBB_PAGE;
+  if (d.updated) $('updated').textContent = 'College basketball picks last updated ' + new Date(d.updated).toLocaleString(undefined, { weekday: 'short', hour: 'numeric', minute: '2-digit' }) + '.';
+  renderCbbDay();
+}
+function shiftCbbDay(n) {
+  const d = new Date((CBB.date || CBB.today) + 'T12:00:00'); d.setDate(d.getDate() + n);
+  const date = d.toISOString().slice(0, 10);
+  if (date >= CBB.today) { loadCbbGames(date); return; }                    // today and the week ahead come from the live schedule
+  CBB.date = date; CBB.games = []; renderCbbDay();                          // past days: finished games with lines, from the track record
+}
+$('cbbFilter').addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b) return; CBB.filter = b.dataset.f; CBB.shown = CBB_PAGE; renderCbbDay(); });
+$('cbbSearch').addEventListener('input', e => { CBB.q = e.target.value; CBB.shown = CBB_PAGE; renderCbbDay(); });
+$('cbbMore').addEventListener('click', () => { CBB.shown += CBB_PAGE; renderCbbDay(); });
+
+/* ---------- game detail ---------- */
+async function openCbbGame(eid) {
+  $('modal').innerHTML = '<button class="x" onclick="closeModal()">&times;</button><div class="skeleton" style="min-height:220px;border:0"></div>';
+  $('modalBg').classList.add('open');
+  let d;
+  try { d = await getJSON('/api/ncaab/game/' + eid); } catch (e) { d = null; }
+  const close = '<button class="x" onclick="closeModal()" aria-label="Close">&times;</button>';
+  if (!d || d.error) { $('modal').innerHTML = close + '<div class="empty">Couldn’t load this game.</div>'; return; }
+  const head = (hp, ap) => `<div class="m-teams">
+      <div class="m-team">${cbbLogo(d.away, 60)}<div class="nm">${rkBadge(d.away)}${esc(d.away.name)}</div>${ap}<div class="rc">${esc(d.away.record || '')}</div></div>
+      <div class="m-vs">${d.neutral ? 'vs' : 'at'}</div>
+      <div class="m-team">${cbbLogo(d.home, 60)}<div class="nm">${rkBadge(d.home)}${esc(d.home.name)}</div>${hp}<div class="rc">${esc(d.home.record || '')}</div></div></div>`;
+  const when = `<div class="small faint">${prettyDate(d.date, true)} · ${startTime(d.start)}${d.neutral ? ' · neutral site' : ''}${d.conf_game ? ' · conference game' : ''}</div>`;
+  if (!d.available) { $('modal').innerHTML = close + when + head('', '') + `<div class="m-why">${esc(d.reason || '')}</div>` + marketLine(d); return; }
+  const hp = d.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp, conf = cbbConf(favP), m = d.market || {}, pr = d.profile, tr = d.track || {};
+  const row = (label, a, h) => `<tr><td>${label}</td><td>${a}</td><td>${h}</td></tr>`;
+  const big = (tr.disagreement_table || []).find(t => t.threshold >= 0.12);
+  const caution = (tr.market_accuracy != null ? `Over ${tr.lined_games.toLocaleString()} past games with real lines, the sportsbook’s favorite won <b>${pct(tr.market_accuracy, 1)}</b> and our model <b>${pct(tr.model_accuracy, 1)}</b>. ` : '')
+    + (big ? `When they were ${(big.threshold * 100).toFixed(0)}+ points apart (${big.games.toLocaleString()} games), the model’s side won only <b>${pct(big.model_side_win_rate, 0)}</b>. ` : '') + 'Treat our number as a second opinion, not a bet.';
+  const h4 = t => `<h4 style="margin:18px 0 6px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">${t}</h4>`;
+  const mkt = m.prob_home == null ? (m.spread ? h4('The sportsbook') + marketLine(d) : '<div class="small faint" style="margin-top:12px">There’s no sportsbook line for this game — most college games don’t get one.</div>') : h4('Model vs the sportsbook') + `
+    <table class="cmp"><tr><td></td><td>${esc(d.away.abbr)}</td><td>${esc(d.home.abbr)}</td></tr>
+      ${row('Our win chance', pct(1 - hp), pct(hp))}${row('Sportsbook win chance <span class="faint small">(margin removed)</span>', pct(1 - m.prob_home), pct(m.prob_home))}
+      ${row('Moneyline', fmtPrice(m.away_ml), fmtPrice(m.home_ml))}${row('If we’re right, expected profit per $1', signed((m.ev_away || 0) * 100, 1) + '%', signed((m.ev_home || 0) * 100, 1) + '%')}
+    </table>${marketLine(d)}
+    <div class="callout" style="margin-top:10px">${m.value_side ? (m.flip ? '<b>The model and the sportsbook pick different winners here.</b> ' : `<b>The model and the sportsbook are ${Math.abs(m.edge_home * 100).toFixed(0)} points apart here.</b> `) : ''}${caution}</div>`;
+  const maxC = Math.max(...d.drivers.map(x => Math.abs(x.contribution)), 0.001);
+  const drivers = h4('What’s moving the number') + `<div class="bars">${d.drivers.map(x => { const toHome = x.contribution > 0; return `<div class="bar-row"><span>${esc(x.label)}</span>
+      <div class="track"><span style="width:${(Math.abs(x.contribution) / maxC * 100).toFixed(0)}%;background:${cbbColor(toHome ? d.home.color : d.away.color)}"></span></div>
+      <span class="v" style="font-size:.74rem">${esc(toHome ? d.home.abbr : d.away.abbr)}</span></div>`; }).join('')}</div>`;
+  $('modal').innerHTML = close + when + `<div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span> ${cbbBadges(d)}</div>` +
+    head(`<div class="pc">${pct(hp)}</div>`, `<div class="pc">${pct(1 - hp)}</div>`) + cbbBars(d) +
+    `<div class="m-why">${esc(d.summary || '')}</div>` + mkt + drivers + h4('The teams') + `
+    <table class="cmp"><tr><td></td><td>${esc(d.away.abbr)}</td><td>${esc(d.home.abbr)}</td></tr>
+      ${row('Record', esc(d.away.record || '–'), esc(d.home.record || '–'))}${row('Overall rating (Elo)', Math.round(pr.a_elo), Math.round(pr.h_elo))}
+      ${row('Scoring margin <span class="faint small">(points per game)</span>', signed(pr.a_margin), signed(pr.h_margin))}
+      ${row('Recent form <span class="faint small">(last 5, margin)</span>', signed(pr.a_form), signed(pr.h_form))}
+      ${row('Schedule strength <span class="faint small">(avg. opponent Elo vs 1500)</span>', signed(pr.a_sos, 0), signed(pr.h_sos, 0))}
+      ${row('Games played / rest days', `${pr.a_gp} / ${pr.a_rest}`, `${pr.h_gp} / ${pr.h_rest}`)}</table>`;
+}
+
+/* ---------- track record ---------- */
+async function loadCbbRecord() {
+  const d = await getJSON('/api/ncaab/pick_accuracy');
+  CBB.rec = d;
+  if (!d || !d.available) {
+    $('howBody').innerHTML = '';
+    $('recordBody').innerHTML = `<div class="card empty">${esc((d && d.reason) || 'The track record is still being calculated.')}</div>`;
+    if (d && d.reason && /loading|calculating/i.test(d.reason)) setTimeout(() => { if (SPORT === 'ncaab') loadCbbRecord(); }, 15000);
+    return;
+  }
+  const cur = d.by_season[d.by_season.length - 1], r = d.research, dt = d.disagreement_table, fw = d.different_winners;
+  const roi = d.roi_all;
+  const home = r.home_win_by_season.map(s => barRow(s.label, (s.home_win_rate - 0.5) / 0.2, pct(s.home_win_rate, 1))).join('');
+  const dtab = dt.map(t => `<tr><td>${(t.threshold * 100).toFixed(0)}+ points apart</td><td class="num">${t.games.toLocaleString()} <span class="faint">(${pct(t.share, 0)})</span></td>
+    <td class="num"><b>${pct(t.model_side_win_rate, 1)}</b></td><td class="num">${pct(1 - t.model_side_win_rate, 1)}</td></tr>`).join('');
+  const cand = d.candidates.map(c => `<tr><td>${c.name === d.feature_set ? '<b>' + esc(c.name) + '</b> <span class="badge c-solid">in use</span>' : esc(c.name)}</td><td class="num">${pct(c.accuracy, 1)}</td><td class="num">${c.log_loss.toFixed(4)}</td></tr>`).join('');
+  const cmax = Math.max(...Object.values(d.coefficients).map(Math.abs), 0.001);
+  const labels = { elo_diff: 'Overall rating (Elo)', margin_diff: 'Scoring margin', form_diff: 'Recent form', win_pct_diff: 'Record', sos_diff: 'Schedule strength', rest_diff: 'Rest days', dens_diff: 'Schedule congestion', rank_diff: 'AP ranking', neutral_f: 'Neutral site', conf_game_f: 'Conference game' };
+  const coefs = Object.entries(d.coefficients).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8).map(([k, v]) => barRow(esc(labels[k] || k), Math.abs(v) / cmax, signed(v, 2))).join('');
+  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.lined_games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td><td class="num">${s.market_accuracy != null ? pct(s.market_accuracy, 1) : '–'}</td></tr>`).join('');
+  const buckets = d.buckets.map(b => `<tr><td>${b.range}</td><td class="num">${b.games.toLocaleString()}</td><td class="num">${pct(b.avg_model_prob, 0)}</td><td class="num">${pct(b.model_accuracy, 1)}</td><td class="num">${pct(b.market_accuracy, 1)}</td></tr>`).join('');
+  $('howBody').innerHTML = `<p>The model rates every team from game results alone — <b>Elo</b> (adjusted for who you beat and where), <b>scoring margin</b>, recent form, schedule strength, AP rank, rest, and whether the game is
+    at a neutral site or in conference play. College box scores would mean thousands of extra requests a season, so this is a score-based model, and there’s no injury data for college.</p>
+    <p style="margin-top:10px"><b>Graded against the real closing lines:</b> ESPN keeps them, so on the same ${d.lined_games.toLocaleString()} games the sportsbook’s favorite won ${pct(d.market_accuracy, 1)} and our model ${pct(d.model_accuracy_on_lined, 1)}.
+    The sportsbook knows injuries, lineups and matchups we can’t see, so the honest use of this page is a second opinion with the reasons spelled out.</p>`;
+  $('recordBody').innerHTML = `
+    <div class="kpis">
+      <div class="kpi"><div class="k">Our model · games with real lines since 2024-25</div><div class="v">${pct(d.model_accuracy_on_lined, 1)}</div><div class="d">${d.lined_games.toLocaleString()} games · never trained on the game it picks</div></div>
+      <div class="kpi"><div class="k">The sportsbook’s favorite · same games</div><div class="v">${pct(d.market_accuracy, 1)}</div><div class="d">closing moneyline, the book ESPN lists</div></div>
+      <div class="kpi"><div class="k">The close ones (sportsbook 35–65%)</div><div class="v">${pct(d.close_games.model, 1)}</div><div class="d">${d.close_games.games.toLocaleString()} games · sportsbook ${pct(d.close_games.market, 1)}</div></div>
+      <div class="kpi"><div class="k">Games with a Top 25 team</div><div class="v">${pct(d.ranked_games.model, 1)}</div><div class="d">${d.ranked_games.games.toLocaleString()} games · sportsbook ${pct(d.ranked_games.market, 1)}</div></div>
+      ${roi ? `<div class="kpi"><div class="k">Betting every model pick, $1 each, at the real moneyline</div><div class="v" style="${roi.roi < 0 ? 'color:var(--bad)' : ''}">${signed(roi.roi * 100, 1)}%</div><div class="d">${roi.wins.toLocaleString()} of ${roi.bets.toLocaleString()} picks won · ${signed(roi.profit_units, 0)} units. Negative = it would have lost money.</div></div>` : ''}
+      ${fw ? `<div class="kpi"><div class="k">When we pick a different winner than the sportsbook</div><div class="v" style="color:var(--bad)">${pct(fw.model_side_win_rate, 0)}</div><div class="d">our side won ${pct(fw.model_side_win_rate, 1)} of ${fw.games.toLocaleString()} games. Under 50% means the sportsbook was right.</div></div>` : ''}
+    </div>
+    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> the sportsbook’s closing line has been more accurate than this model in every season, and <b>the further we disagree with it, the more often it’s right</b> (table below).
+      Betting the model’s picks lost money at real prices. Use the model for the <b>why</b> — who’s rated higher, who’s been scoring, who’s playing at home — not to beat the line.</div>
+
+    <div class="section"><div class="section-head"><h2>When we disagree with the sportsbook</h2><span class="small faint hint">${d.lined_games.toLocaleString()} games with real lines</span></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Gap between our number and theirs</th><th class="num">Games</th><th class="num">Our side won</th><th class="num">Sportsbook’s side won</th></tr></thead><tbody>${dtab}</tbody></table></div></div>
+
+    <div class="section"><div class="section-head"><h2>What the data says about college games</h2><span class="small faint hint">measured on ${r.games.toLocaleString()} games</span></div>
+      <div class="detail-cols">
+        <div class="card" style="flex:1;min-width:260px"><b>Home-court advantage</b><p class="small faint" style="margin:4px 0 12px">Home team’s win rate by season (neutral sites excluded)</p><div class="bars">${home}</div></div>
+        <div class="card" style="flex:1;min-width:260px"><b>Context matters</b><div class="bars" style="margin-top:12px">
+          ${barRow('Conference games', (r.home_conf - 0.5) / 0.3, pct(r.home_conf, 1))}${barRow('Non-conference', (r.home_nonconf - 0.5) / 0.3, pct(r.home_nonconf, 1))}</div>
+          <p class="small faint" style="margin-top:10px">Home team’s win rate. Non-conference is higher because big programs host weaker ones (${r.nonconf_games.toLocaleString()} vs ${r.conf_games.toLocaleString()} games).</p>
+          <p class="small" style="margin-top:12px">At <b>neutral sites</b> (${r.neutral.games.toLocaleString()} games) the team listed as “home” still wins <b>${pct(r.neutral.home_win_rate, 1)}</b> — it’s usually the higher seed or the host.
+          In games with <b>one ranked team</b> the ranked team wins <b>${pct(r.ranked_vs_unranked.ranked_win_rate, 1)}</b>.</p></div>
+      </div></div>
+
+    <div class="section"><div class="section-head"><h2>Which ideas actually helped</h2><span class="small faint hint">${d.test_seasons[0]}–${d.test_seasons[1]} season-by-season test</span></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>What the model looks at</th><th class="num">Accuracy</th><th class="num">Log loss (lower is better)</th></tr></thead><tbody>${cand}</tbody></table></div>
+      <p class="small faint" style="margin-top:10px">Team rating (Elo) and scoring margin do nearly all the work. Conference play and schedule strength add a hair; rest and AP rank add nothing once those are known. Weights in the model in use:</p>
+      <div class="bars" style="max-width:560px">${coefs}</div></div>
+
+    <div class="section"><div class="section-head"><h2>By season</h2></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games with lines</th><th class="num">Our model</th><th class="num">Sportsbook</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
+
+    <div class="section"><div class="section-head"><h2>When we’re more confident, are we more right?</h2></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Our confidence</th><th class="num">Games</th><th class="num">Avg. we said</th><th class="num">Actually won</th><th class="num">Sportsbook’s pick won</th></tr></thead><tbody>${buckets}</tbody></table></div></div>
+
+    <div class="section"><div class="section-head"><h2>Recent games with lines</h2>
+      <div class="seg" id="cbbRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button><button data-f="value">Model ≠ market</button></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Sportsbook</th><th>Result</th></tr></thead><tbody id="cbbRecRows"></tbody></table></div>
+      <p class="small faint" style="margin-top:12px">The latest 150 games this season that had a sportsbook line. Every pick comes from a model trained only on earlier seasons.</p></div>`;
+  const draw = f => {
+    const rows = d.recent.filter(g => f === 'all' || (f === 'miss' && !g.correct) || (f === 'value' && g.value));
+    $('cbbRecRows').innerHTML = rows.map(g => `<tr><td class="muted">${prettyDate(g.date)}</td><td>${esc(g.away)} <span class="faint">${g.neutral ? 'vs' : 'at'}</span> ${esc(g.home)}</td>
+      <td class="price">${g.away_score}–${g.home_score}</td><td><b>${esc(g.pick)}</b> <span class="faint">${pct(g.pick_prob)}</span></td>
+      <td>${g.market_prob != null ? pct(g.market_prob) + (g.market_correct ? ' ✓' : ' ✗') : '–'}</td>
+      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing to show.</td></tr>';
+  };
+  draw('all');
+  $('cbbRecSeg').addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    document.querySelectorAll('#cbbRecSeg button').forEach(x => x.classList.toggle('on', x === b)); draw(b.dataset.f);
+  });
+}
+
+/* ---------- teams ---------- */
+function renderCbbTeams() {
+  const q = $('cbbTeamSearch').value.trim().toLowerCase(), conf = $('cbbConf').value;
+  const rows = CBB.teams.filter(t => (conf === 'all' || t.conference === conf) && (!q || `${t.name} ${t.short} ${t.abbr}`.toLowerCase().includes(q)));
+  $('teamGrid').innerHTML = rows.length ? rows.map(t => `<div class="tile" id="tile-cbb-${t.id}" onclick="showCbbTeam('${t.id}')">${cbbLogo(t, 40, 'margin:0 auto 8px;display:block')}
+    <div class="n">${t.ap_rank ? `<span class="rk">#${t.ap_rank}</span> ` : ''}${esc(t.short)}</div><div class="r">${t.record.wins}-${t.record.losses}${t.conference ? ' · ' + esc(t.conference) : ''}</div></div>`).join('')
+    : '<div class="card empty" style="grid-column:1/-1">No teams match.</div>';
+}
+async function loadCbbTeams() {
+  CBB.teams = await getJSON('/api/ncaab/teams');
+  const confs = [...new Set(CBB.teams.map(t => t.conference).filter(Boolean))].sort();
+  $('cbbConf').innerHTML = '<option value="all">All conferences</option>' + confs.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('');
+  renderCbbTeams();
+}
+$('cbbTeamSearch').addEventListener('input', renderCbbTeams);
+$('cbbConf').addEventListener('change', renderCbbTeams);
+async function showCbbTeam(id) {
+  document.querySelectorAll('.tile').forEach(el => el.classList.toggle('sel', el.id === 'tile-cbb-' + id));
+  const d = await getJSON('/api/ncaab/team/' + id);
+  if (d.error) return;
+  const t = d.team;
+  const up = d.upcoming.map(g => { const m = g.market || {}; return `<div class="sched"><div class="dt">${prettyDate(g.date)}</div>
+      <div class="op">${cbbLogo({ logo: g.logo }, 24)}<span class="faint small">${g.neutral ? 'vs' : (g.is_home ? 'vs' : 'at')}</span> ${esc(g.opponent)}</div>
+      <div class="sc" style="font-weight:600">${g.win_prob != null ? `<span class="${g.win_prob >= .5 ? 'w' : 'l'}">${pct(g.win_prob)}</span>` : '<span class="faint">–</span>'}
+        <span class="faint small" style="font-weight:400"> ${m.spread ? esc(m.spread) : ''}</span></div></div>`; }).join('') || '<div class="small faint" style="padding:8px 0">No upcoming games listed yet.</div>';
+  const res = d.games.map(g => `<div class="sched"><div class="dt">${prettyDate(g.date)}</div>
+      <div class="op">${cbbLogo({ logo: g.logo }, 24)}<span class="faint small">${g.neutral ? 'vs' : (g.is_home ? 'vs' : 'at')}</span> ${esc(g.opponent)}</div>
+      <div class="sc"><span class="${g.result === 'W' ? 'w' : 'l'}">${g.result}</span> ${g.team_score}-${g.opp_score}
+        ${g.covered != null ? `<span class="faint small" style="font-weight:400"> · ${g.covered ? 'covered' : 'didn’t cover'} ${signed(g.line)}</span>` : ''}</div></div>`).join('');
+  const box = $('teamDetail'); box.style.display = 'block';
+  box.innerHTML = `<div class="td-head">${cbbLogo(t, 56)}<div><div class="nm">${esc(t.name)}</div>
+      <div class="small muted">${t.record.wins}-${t.record.losses}${t.conference ? ' · ' + esc(t.conference) : ''}${t.elo ? ' · Elo ' + t.elo : ''}${t.margin != null ? ' · scoring margin ' + signed(t.margin) : ''}</div></div></div>
+    <h5 style="margin:6px 0">Upcoming <span class="faint" style="text-transform:none;letter-spacing:0">(our win chance · line)</span></h5>${up}
+    <h5 style="margin:18px 0 6px">Results this season</h5>${res || '<div class="small faint">No games played yet.</div>'}`;
+  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+}
+
+/* ---------- live ---------- */
+let CBB_LIVE = [];
+function cbbLiveCard(g) {
+  const live = g.state === 'in', fin = g.state === 'post', started = live || fin, o = g.odds;
+  const status = live ? `<span class="live-badge"><span class="live-dot"></span>Live</span> <span class="small muted">${esc(g.detail || '')}</span>` : `<span class="badge b-neutral">${fin ? 'Final' : esc(startTime(g.date))}</span>`;
+  const t = (side) => ({ logo: g[side + '_logo'], name: g[side + '_name'], rank: g[side + '_rank'] });
+  const row = (side, dim) => `<div class="lrow">${cbbLogo(t(side), 28)}<div class="nm">${rkBadge(t(side))}${esc(g[side + '_name'])}</div><div class="sc ${dim ? 'lose-dim' : ''}">${started ? g[side + '_score'] : ''}</div></div>`;
+  return `<div class="game" style="cursor:default"><div class="game-top">${status}${g.neutral ? ' <span class="badge b-neutral">Neutral site</span>' : ''}</div>
+    ${row('away', fin && g.away_score < g.home_score)}${row('home', fin && g.home_score < g.away_score)}
+    ${o ? `<div class="mkt-row"><span><b>${esc(o.details || '')}</b></span><span>O/U <b>${esc(o.over_under || '–')}</b></span><span class="faint">${esc(o.provider || '')}</span></div>` : ''}</div>`;
+}
+function renderCbbLive() {
+  let f = document.querySelector('#cbbLiveFilter .chip.on')?.dataset.f || 'auto';
+  const lined = CBB_LIVE.filter(g => g.odds), top = CBB_LIVE.filter(g => g.home_rank || g.away_rank), live = CBB_LIVE.filter(g => g.state === 'in');
+  if (f === 'auto') f = live.length ? 'live' : (lined.length ? 'lined' : 'all');
+  const src = { live, lined, top25: top, all: CBB_LIVE }[f] || CBB_LIVE;
+  document.querySelectorAll('#cbbLiveFilter .chip').forEach(c => { c.classList.toggle('on', c.dataset.f === f);
+    c.textContent = { live: `Live now (${live.length})`, lined: `With lines (${lined.length})`, top25: `Top 25 (${top.length})`, all: `All (${CBB_LIVE.length})` }[c.dataset.f]; });
+  const order = { in: 0, pre: 1, post: 2 };
+  $('liveGrid').innerHTML = src.length ? src.slice().sort((a, b) => (order[a.state] - order[b.state]) || a.date.localeCompare(b.date)).slice(0, 90).map(cbbLiveCard).join('')
+    : '<div class="card empty" style="grid-column:1/-1">Nothing in this view right now.</div>';
+}
+async function loadCbbLive() {
+  let d;
+  try { d = await getJSON('/api/ncaab/live'); } catch (e) { $('liveGrid').innerHTML = '<div class="card empty" style="grid-column:1/-1">Couldn’t load live scores — will retry automatically.</div>'; return; }
+  if (!d.available || !d.games.length) { $('liveGrid').innerHTML = `<div class="card empty" style="grid-column:1/-1">${esc(d.reason || 'No games today.')}</div>`; return; }
+  CBB_LIVE = d.games; $('liveUpdated').textContent = `Updated ${new Date().toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
+  renderCbbLive();
+}
+$('cbbLiveFilter').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#cbbLiveFilter .chip').forEach(x => x.classList.toggle('on', x === b)); renderCbbLive();
+});
+
+/* ---------- right rail + scoreboard strip ---------- */
+async function loadCbbSidebar() {
+  $('sbOddsTitle').textContent = 'Lines coming up';
+  try {
+    const d = await getJSON('/api/ncaab/rankings');
+    $('sbRank').innerHTML = d.ranks.length ? d.ranks.map(r => `<div class="sb-odds-row"><span class="m"><b>${r.rank}</b> ${cbbLogo({ logo: r.logo }, 18, 'vertical-align:middle;margin-right:6px')}${esc(r.name)}</span>
+      <span class="d faint">${esc(r.record || '')}</span></div>`).join('') : '<div class="sb-empty">Not available right now.</div>';
+  } catch (e) { $('sbRank').innerHTML = '<div class="sb-empty">Couldn’t load.</div>'; }
+  try {
+    const g = await getJSON('/api/ncaab/games');
+    const up = (g.games || []).filter(x => x.state === 'pre' && x.market && x.market.spread).slice(0, 8);
+    $('sbOdds').innerHTML = up.length ? up.map(x => `<div class="sb-odds-row"><span class="m">${esc(x.away.abbr)} @ ${esc(x.home.abbr)}</span><span class="d">${esc(x.market.spread)} · O/U ${esc(x.market.total || '–')}</span></div>`).join('')
+      : '<div class="sb-empty">No lines posted yet.</div>';
+  } catch (e) { $('sbOdds').innerHTML = '<div class="sb-empty">Couldn’t load.</div>'; }
+}
+function cbbTicker(games) {
+  const rank = g => Math.min(g.home_rank || 99, g.away_rank || 99);
+  const pri = g => (g.state === 'in' ? 0 : (rank(g) < 99 ? 1 : (g.odds ? 2 : 3)));
+  const icon = (t) => `<img src="${esc(safeUrl(t))}" alt="" onerror="this.style.visibility='hidden'">`;
+  return games.slice().sort((a, b) => pri(a) - pri(b) || a.date.localeCompare(b.date)).slice(0, 24).map(g => {
+    const live = g.state === 'in', fin = g.state === 'post', started = live || fin;
+    return { live, fin, status: live ? (g.detail || 'Live') : fin ? 'Final' : startTime(g.date), go: 'cbb:' + g.event_id,
+      away: { icon: icon(g.away_logo), name: (g.away_rank ? '#' + g.away_rank + ' ' : '') + (g.away_short || g.away_name), score: started ? g.away_score : null, lose: fin && g.away_score < g.home_score },
+      home: { icon: icon(g.home_logo), name: (g.home_rank ? '#' + g.home_rank + ' ' : '') + (g.home_short || g.home_name), score: started ? g.home_score : null, lose: fin && g.home_score < g.away_score } };
   });
 }
 
