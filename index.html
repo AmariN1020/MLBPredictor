@@ -1091,16 +1091,32 @@ function nflGameCard(g) {
       <div class="game-top"><span class="small faint">${time}</span></div>
       ${row(g.away_team, g.away_name, g.away_record, false, null)}
       ${row(g.home_team, g.home_name, g.home_record, false, null)}
-      <div class="waiting">${g.reason}</div></div>`;
+      <div class="waiting">${g.reason}</div>${marketLine(g)}</div>`;
   }
   const hp = g.home_win_prob, favHome = hp >= 0.5, favP = favHome ? hp : 1 - hp;
   const conf = confidence(favP);
   return `<div class="game" onclick="openNflGame('${g.game_id}')">
-    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span><span class="small faint">${time}</span></div>
+    <div class="game-top"><span class="badge ${conf.cls}">${conf.label}</span> ${valueBadge(g)}<span class="small faint" style="margin-left:auto">${time}</span></div>
     ${row(g.away_team, g.away_name, g.away_record, !favHome, 1 - hp)}
-    <div class="probbar"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(g.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(g.home_team)}"></span></div>
+    ${dualBars(g)}
     ${row(g.home_team, g.home_name, g.home_record, favHome, hp)}
-    <div class="game-foot"><span>${g.summary}</span><span class="faint">Details &rsaquo;</span></div></div>`;
+    <div class="game-foot"><span>${g.summary}</span><span class="faint">Details &rsaquo;</span></div>${marketLine(g)}</div>`;
+}
+function nflMarketBlock(d) {
+  const m = d.market || {}, h3 = '<h4 style="margin:18px 0 6px;font-size:.76rem;text-transform:uppercase;letter-spacing:.05em;color:var(--text-3)">Model vs the sportsbook</h4>';
+  if (m.prob_home == null) return m.spread ? h3 + marketLine(d) : '<div class="small faint" style="margin:12px 0">No sportsbook line is posted for this game yet (lines usually appear early in the week).</div>';
+  const hp = d.home_win_prob, tr = d.track || {};
+  const row = (l, a, h) => `<tr><td>${l}</td><td>${a}</td><td>${h}</td></tr>`;
+  const caution = tr.vegas_accuracy != null
+    ? `Since ${prettyDate(tr.start_date)} the sportsbook’s favorite has won <b>${pct(tr.vegas_accuracy, 0)}</b> of ${tr.vegas_total} games; our model won <b>${pct(tr.model_on_vegas_games, 0)}</b> of those same games. Treat our number as a second opinion, not a bet.`
+    : 'The sportsbook has generally been the more accurate of the two, so treat our number as a second opinion, not a bet.';
+  return h3 + `<table class="cmp"><tr><td></td><td>${esc(d.away_team)}</td><td>${esc(d.home_team)}</td></tr>
+      ${row('Our win chance', pct(1 - hp), pct(hp))}
+      ${row('Sportsbook win chance <span class="faint small">(margin removed)</span>', pct(1 - m.prob_home), pct(m.prob_home))}
+      ${row('Moneyline', fmtPrice(m.away_ml), fmtPrice(m.home_ml))}
+      ${row('If we’re right, expected profit per $1', signed((m.ev_away || 0) * 100, 1) + '%', signed((m.ev_home || 0) * 100, 1) + '%')}
+    </table>${marketLine(d)}
+    <div class="callout" style="margin-top:10px">${m.value_side ? (m.flip ? '<b>The model and the sportsbook pick different winners here.</b> ' : `<b>The model and the sportsbook are ${Math.abs(m.edge_home * 100).toFixed(0)} points apart here.</b> `) : ''}${caution}</div>`;
 }
 function ordinal(n) { const s = ['th','st','nd','rd'], v = n % 100; return n + (s[(v-20)%10] || s[v] || s[0]); }
 async function openNflGame(gameId) {
@@ -1155,8 +1171,9 @@ async function openNflGame(gameId) {
      <div style="margin-top:6px"><span class="badge ${conf.cls}">${conf.label}</span></div>` +
     `<div class="m-teams">${head(d.away_team, d.away_name, d.away_record, `<div class="pc">${pct(1-hp)}</div>`)}
       <div class="m-vs">at</div>${head(d.home_team, d.home_name, d.home_record, `<div class="pc">${pct(hp)}</div>`)}</div>
-     <div class="probbar" style="height:10px"><span style="width:${((1-hp)*100).toFixed(1)}%;background:${nflColor(d.away_team)}"></span><span style="width:${(hp*100).toFixed(1)}%;background:${nflColor(d.home_team)}"></span></div>
+     ${dualBars(d)}
      <div class="m-why"><b>${d.favored_team}</b> is favored. ${d.summary}</div>
+     ${nflMarketBlock(d)}
      ${hfbLine}
      ${injuryWatch}
      ${propsSection}
@@ -1175,11 +1192,13 @@ function nflFeatCard(g, i) {
   const name = favHome ? g.home_name : g.away_name, opp = favHome ? g.away_name : g.home_name;
   const favP = favHome ? g.home_win_prob : 1 - g.home_win_prob, conf = confidence(favP);
   const when = [g.weekday, formatNflTime(g.gametime)].filter(Boolean).join(' · ');
+  const mkt = g.market || {};
+  const mk = mkt.prob_home == null ? '' : `<small style="display:block;color:var(--text-3);font-weight:600;font-size:.7rem">sportsbook ${pct(favHome ? mkt.prob_home : 1 - mkt.prob_home)}</small>`;
   return `<div class="feat" style="--team:${nflColor(abbr)}" onclick="openNflGame('${g.game_id}')">
     <div style="display:flex;justify-content:space-between;align-items:center"><span class="rank">Pick #${i+1}</span>
       <span class="badge ${conf.cls}">${conf.label}</span></div>
     <div class="pick-line">${nflBadge(abbr)}<div><div class="pick-name">${name}</div><div class="pick-sub">vs ${opp}${when ? ' · ' + when : ''}</div></div>
-      <div class="big-pct">${pct(favP)}<small>chance to win</small></div></div>
+      <div class="big-pct">${pct(favP)}<small>chance to win</small>${mk}</div></div>
     <div class="why">${g.summary}</div></div>`;
 }
 let NFL_GAMES = [];
@@ -1643,6 +1662,9 @@ const ESPN_LOGO = { GSW: 'gs', NOP: 'no', NYK: 'ny', SAS: 'sa', UTA: 'utah', WAS
 const nbaLogoUrl = a => `https://a.espncdn.com/i/teamlogos/nba/500/${ESPN_LOGO[a] || String(a).toLowerCase()}.png`;
 const nbaLogo = (a, cls = 'nba-logo') => `<img class="${cls}" src="${nbaLogoUrl(a)}" alt="" onerror="this.style.visibility='hidden'">`;
 const nbaColor = a => NBA_COLORS[a] || '#64748b';
+const teamCol = a => SPORT === 'nfl' ? nflColor(a) : nbaColor(a);
+const valueBadge = g => (g.market && g.market.value_side)
+  ? '<span class="badge disagree" title="The model and the sportsbook pick different winners, or are very far apart. The sportsbook has been right more often.">Model ≠ market</span>' : '';
 const fmtPrice = p => (p === null || p === undefined) ? '–' : (p > 0 ? '+' + Math.round(p) : String(Math.round(p)));
 const signed = (v, d = 1) => (v === null || v === undefined || Number.isNaN(v)) ? '–' : (v >= 0 ? '+' : '') + Number(v).toFixed(d);
 const NBA_FEAT = { elo_diff: 'Overall rating (Elo)', net_diff: 'Net rating', net_l10_diff: 'Recent form', efg_diff: 'Shooting efficiency',
@@ -1686,8 +1708,8 @@ function nbaTeamRow(abbr, name, rec, prob, fav, score, dim) {
 }
 function dualBars(g) {
   const m = g.market || {};
-  if (m.prob_home == null) return `<div class="probbar"><span style="width:${((1 - g.home_win_prob) * 100).toFixed(1)}%;background:${nbaColor(g.away_team)}"></span><span style="width:${(g.home_win_prob * 100).toFixed(1)}%;background:${nbaColor(g.home_team)}"></span></div>`;
-  const track = (lab, ph) => `<div class="row"><span class="lab">${lab}</span><div class="track" style="display:flex"><span style="width:${((1 - ph) * 100).toFixed(1)}%;background:${nbaColor(g.away_team)}"></span><span style="width:${(ph * 100).toFixed(1)}%;background:${nbaColor(g.home_team)}"></span></div></div>`;
+  if (m.prob_home == null) return `<div class="probbar"><span style="width:${((1 - g.home_win_prob) * 100).toFixed(1)}%;background:${teamCol(g.away_team)}"></span><span style="width:${(g.home_win_prob * 100).toFixed(1)}%;background:${teamCol(g.home_team)}"></span></div>`;
+  const track = (lab, ph) => `<div class="row"><span class="lab">${lab}</span><div class="track" style="display:flex"><span style="width:${((1 - ph) * 100).toFixed(1)}%;background:${teamCol(g.away_team)}"></span><span style="width:${(ph * 100).toFixed(1)}%;background:${teamCol(g.home_team)}"></span></div></div>`;
   return `<div class="dual">${track('Model', g.home_win_prob)}${track('Market', m.prob_home)}</div>`;
 }
 function nbaBadges(g) {

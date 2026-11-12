@@ -356,3 +356,17 @@ Injuries, Props, plus a cross-sport **News** tab. Highlights (video) was removed
 **To refresh:** `python3 ingest_nba_stats.py --seasons 2018,...,2026 --db nba_real.db` (re-pulls history; closing lines already stored
 are reused), then `python3 nba_prop_backtest.py --db nba_real.db --calibrate` and copy both outputs into the repo.
 Forward-looking prop record (freeze-and-grade like the NFL one) is NOT built; the backtest is the evidence for now.
+
+## NFL moneylines and spreads (2026-11-12)
+
+NFL game cards and the game detail now show DraftKings' spread, total and moneylines next to the model, with the sportsbook's own
+(margin-removed) win chance, the gap, and expected profit per $1 on each side if the model were right -- the same layout as NBA.
+- New `nfl_market.py` pulls lines from ESPN (scoreboard for spread/total, core odds for moneylines) every 15 minutes and `nfl_site.apply_market()`
+  re-attaches them to the existing predictions without retraining. Only the games ESPN currently lists (the current week) have lines; later
+  weeks show no market numbers rather than a guess. All 14 games of the week tested had all of them.
+- The "Model != market" badge only fires when the two pick **different winners** or are **15+ points apart**. A flat 4-point flag (the NBA
+  setting, which was measured) lit up 10 of 14 games, because the NFL model sits much closer to 50% than the market does (typical gap ~10 pts).
+  15 is a judgement call, not a measured threshold -- the NFL has no equivalent of the NBA disagreement backtest yet.
+- The detail view's caution line uses real season numbers from the NFL tracker (sportsbook favorite 69% vs. model 61% on the same 88 games
+  since Oct 1 when tested).
+- NOT done: an NFL "value" chat question and ROI at the moneylines in the NFL track record.

@@ -30,6 +30,7 @@ import nfl_live_scores
 import nfl_sidebar
 import nfl_prop_lines
 import nfl_prop_record
+import nfl_market
 from nfl_pick_accuracy_tracker import compute_season_pick_accuracy
 
 NFL_STATE = {"ready": False}
@@ -290,6 +291,7 @@ def build_nfl_prediction(g, model, features, team_stats, position_missing=None):
         "home_name": NFL_TEAM_NAMES.get(home, home), "away_name": NFL_TEAM_NAMES.get(away, away),
         "home_record": f"{h_stats['wins']}-{h_stats['losses']}" if h_stats else None,
         "away_record": f"{a_stats['wins']}-{a_stats['losses']}" if a_stats else None,
+        "market": {},
     }
     if not h_stats or not a_stats:
         return {**base, "available": False,
@@ -332,6 +334,42 @@ def build_nfl_prediction(g, model, features, team_stats, position_missing=None):
                     f"{h_stats['pyth_pct']:.0%} vs {away}: {a_stats['pyth_pct']:.0%})." + qb_note),
         "injury_flags": injury_flags,
     }
+
+
+NAME_TO_ABBR = {v: k for k, v in NFL_TEAM_NAMES.items()}
+# The NFL model sits much closer to 50% than the sportsbook does (typical gap ~10 points), so a small-gap flag would
+# light up most of the slate and mean nothing. Flag only real disagreement: the two pick DIFFERENT winners, or the gap is huge.
+BIG_GAP = 0.15
+
+
+def build_market(pred, line):
+    """The sportsbook's numbers for one game, set beside the model's: spread, total, moneylines, the market's own
+    (margin-removed) win chance, the gap to ours, and expected profit per $1 on each side if OUR number were right."""
+    if not line:
+        return {}
+    m = {"spread": line.get("spread"), "total": line.get("total"), "home_ml": line.get("home_ml"),
+         "away_ml": line.get("away_ml"), "provider": line.get("provider")}
+    mh, ma = line.get("home_ml"), line.get("away_ml")
+    if mh is None or ma is None:
+        return m
+    ph, pa = nfl_market.american_to_prob(mh), nfl_market.american_to_prob(ma)
+    m["prob_home"] = ph / (ph + pa)
+    if pred.get("available"):
+        hp = pred["home_win_prob"]
+        m["edge_home"] = hp - m["prob_home"]
+        m["ev_home"] = nfl_market.ev_of(hp, mh)
+        m["ev_away"] = nfl_market.ev_of(1 - hp, ma)
+        m["flip"] = (hp >= 0.5) != (m["prob_home"] >= 0.5)
+        if m["flip"] or abs(m["edge_home"]) >= BIG_GAP:
+            m["value_side"] = "home" if m["edge_home"] > 0 else "away"
+    return m
+
+
+def apply_market():
+    """Re-attach the current lines to every prediction already built (no retraining). Cheap; runs every few minutes."""
+    lines = nfl_market.get_lines()
+    for p in (NFL_STATE.get("predictions") or {}).values():
+        p["market"] = build_market(p, lines.get((p["home_team"], p["away_team"])))
 
 
 def init_nfl_state(db_path, season):
@@ -396,6 +434,7 @@ def init_nfl_state(db_path, season):
     NFL_STATE["injuries"] = injuries
     NFL_STATE["last_refresh"] = datetime.datetime.utcnow().isoformat(timespec="seconds") + "Z"
     NFL_STATE["ready"] = True
+    apply_market()
     print(f"NFL ready: {len(predictions)} upcoming games, {stats['n_games']} games trained on, "
           f"features {stats['features']}, accuracy {stats['model_accuracy']:.1%}")
     try:
@@ -431,6 +470,7 @@ def start_nfl_background(db_path, season):
     threading.Thread(target=gameday_digest_loop, daemon=True).start()
     nfl_live_scores.start_live_score_polling()
     nfl_prop_lines.start_prop_refresh(on_update=build_prop_board)
+    nfl_market.start(NAME_TO_ABBR, on_update=apply_market)
 
 
 def team_upcoming_opponents():
@@ -744,6 +784,8 @@ def register_nfl_routes(app):
             "home_stats": h, "away_stats": a,
             "home_field_baseline": NFL_STATE.get("home_field_baseline"),
             "props": game_props(pred),
+            "track": {k: (NFL_STATE.get("pick_accuracy") or {}).get(k)
+                      for k in ("vegas_accuracy", "model_on_vegas_games", "vegas_total", "start_date")},
         })
 
     @app.route("/api/nfl/teams")
