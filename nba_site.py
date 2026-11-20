@@ -455,21 +455,33 @@ def init_nba_state(db_path, season):
     for key, empty in (("predictions", {}), ("prop_board", []), ("injury_report", None), ("injuries_raw", None)):
         NBA_STATE.setdefault(key, empty)
     NBA_STATE.update(prop_backtest=backtest, model=model, stats=stats, df_games=cur, engine=engine, ids=ids, player_df=player_df, defense=defense,
-                     teams=teams, record=record, season=season, db_path=db_path, ready=True)
+                     teams=teams, record=record, season=season, db_path=db_path, ready=True,
+                     data_through=(str(cur['game_date'].max()) if len(cur) else None))
     print(f"NBA ready: {stats['n_games']} games trained on, features {stats['features']}, "
           f"walk-forward accuracy {stats['model_accuracy']:.1%}")
     refresh_predictions()
 
 
-def nba_refresh_loop(db_path, season, interval_hours=12):
+def pull_new_games(db_path, season):
+    """Bring the database up to date. With a database already on disk, new games come from ESPN box scores: stats.nba.com
+    (nba_api) blocks most cloud hosts, and when this relied on it the hosted site's ratings, records and props froze
+    on the day the seed database was built. The full nba_api build is only used to create a database from nothing."""
+    import os
+    if os.path.exists(db_path):
+        return ing.catch_up_from_espn(db_path, season)
+    ing.build_dataset([season], db_path, odds_from_year=season)
+    return -1
+
+
+def nba_refresh_loop(db_path, season, interval_hours=6):
     while True:
         time.sleep(interval_hours * 3600)
         try:
             print("NBA: pulling latest games...")
-            ing.build_dataset([season], db_path)
-            init_nba_state(db_path, season)
+            if pull_new_games(db_path, season) != 0:      # nothing new -> nothing to retrain
+                init_nba_state(db_path, season)
         except Exception as e:
-            print(f"NBA data refresh failed (keeping previous data): {e}")
+            print(f"NBA data refresh failed (keeping previous data): {type(e).__name__}: {e}")
 
 
 def nba_predictions_loop(interval_minutes=15):
@@ -487,8 +499,8 @@ def start_nba_background(db_path, season):
         if os.path.exists(db_path):
             init_nba_state(db_path, season)          # serve what we already have right away
         try:
-            ing.build_dataset([season], db_path, odds_from_year=season)   # then catch up on newer games
-            init_nba_state(db_path, season)
+            if pull_new_games(db_path, season) != 0:                      # then catch up on newer games
+                init_nba_state(db_path, season)
         except Exception as e:
             print(f"NBA catch-up ingest failed at boot (using existing data): {type(e).__name__}: {e}")
     threading.Thread(target=_boot, daemon=True).start()
@@ -763,7 +775,8 @@ def register_nba_routes(app):
         if not ready():
             return jsonify({"ready": False, "games": []})
         games = sorted(NBA_STATE["predictions"].values(), key=lambda g: g["start"])
-        return jsonify({"ready": True, "updated": NBA_STATE.get("last_refresh"), "today": eastern_today().isoformat(),
+        return jsonify({"ready": True, "updated": NBA_STATE.get("last_refresh"), "data_through": NBA_STATE.get("data_through"),
+                        "today": eastern_today().isoformat(),
                         "team_colors": NBA_TEAM_COLORS, "games": games})
 
     @app.route("/api/nba/game/<event_id>")
