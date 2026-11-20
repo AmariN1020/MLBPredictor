@@ -139,6 +139,11 @@
   .home-main .page-head .lede { font-size: .92rem; }
   .muted { color: var(--text-2); } .faint { color: var(--text-3); }
   .small { font-size: .85rem; }
+  .pgames { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
+  .pgame { text-align: left; font: inherit; color: inherit; cursor: pointer; background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--r); padding: 12px 14px; box-shadow: var(--shadow); }
+  .pgame:hover { border-color: var(--accent); }
+  .pgame.on { border-color: var(--accent); background: var(--accent-soft); }
   .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--r); box-shadow: var(--shadow); padding: 20px; }
   .empty { color: var(--text-3); padding: 28px 12px; text-align: center; }
   .skeleton { background: linear-gradient(90deg, var(--surface-2), var(--surface), var(--surface-2)); background-size: 200% 100%;
@@ -566,7 +571,13 @@
     <div class="nfl-only" id="nflPropsWrap" style="display:none">
     <div class="page-head"><div><h1>Player props</h1>
       <p class="lede">DraftKings' lines for this week's games next to what our model projects. <span id="propsUpdated" class="faint"></span></p></div></div>
-    <div class="chips" id="propsFilter">
+    <div class="chips" id="propsView">
+      <button class="chip on" data-view="over">Overs we like</button>
+      <button class="chip" data-view="under">Unders we like</button>
+      <button class="chip" data-view="game">By game</button>
+      <button class="chip" data-view="all">All props</button>
+    </div>
+    <div class="chips" id="propsFilter" style="margin-top:8px">
       <button class="chip on" data-grp="ALL">All</button>
       <button class="chip" data-grp="passing">Passing</button>
       <button class="chip" data-grp="rushing">Rushing</button>
@@ -583,7 +594,13 @@
       <div class="page-head"><div><h1>Player props</h1>
         <p class="lede">DraftKings' lines <b>and prices</b> next to our projection for upcoming games. <span id="nbaPropsUpdated" class="faint"></span></p></div></div>
       <div id="nbaPropsBacktest" class="card" style="display:none"></div>
-      <div class="ask" style="margin-top:14px"><input type="text" id="nbaPropSearch" placeholder="Search a player or team&hellip;" autocomplete="off"></div>
+      <div class="chips" id="nbaPropsView" style="margin-top:14px">
+        <button class="chip on" data-view="over">Overs we like</button>
+        <button class="chip" data-view="under">Unders we like</button>
+        <button class="chip" data-view="game">By game</button>
+        <button class="chip" data-view="all">All props</button>
+      </div>
+      <div class="ask" style="margin-top:10px"><input type="text" id="nbaPropSearch" placeholder="Search a player or team&hellip;" autocomplete="off"></div>
       <div class="chips" id="nbaPropsFilter">
         <button class="chip on" data-grp="ALL">All</button>
         <button class="chip" data-grp="points">Points</button>
@@ -1447,19 +1464,110 @@ function renderPropsRecord(rec) {
       <div class="small faint" style="flex:1;min-width:220px">${weeks}<br>Frozen before kickoff, so this can't be flattered after the fact.
       Break-even at standard -110 pricing is about 52%.${rec.void ? ` ${rec.void} voided (player had no stat that game).` : ''}</div></div>`;
 }
+/* ---- shared props views: overs we like / unders we like / by game / all ---- */
+const PROP_VIEW = { nfl: 'over', nba: 'over' }, PROP_OPEN = { nfl: null, nba: null };
+function propSide(sport, p) {
+  if (sport === 'nfl') {
+    const over = p.prob_over >= 0.5;
+    return { over, chance: over ? p.prob_over : 1 - p.prob_over, score: Math.abs(p.prob_over - 0.5), flagged: !!(p.big_gap || p.qb_changed), price: null, ev: null };
+  }
+  // NBA: the lean is the side where our own projection disagrees with the book's line (score = how many points of probability).
+  // The expected value shown is at the book's real price, and is honest about the vig -- it is usually negative.
+  const edge = (p.market_prob_over != null && p.prob_over_raw != null) ? p.prob_over_raw - p.market_prob_over : p.prob_over - 0.5;
+  const over = edge >= 0;
+  const ev = over ? p.ev_over : p.ev_under;
+  return { over, chance: over ? p.prob_over : 1 - p.prob_over, score: Math.abs(edge), flagged: !!(p.big_gap || p.low_sample || ['Out', 'Doubtful'].includes(p.injury_status)),
+    price: over ? p.over_price : p.under_price, ev };
+}
+function propBoostNote(sport, p) {
+  const amt = sport === 'nfl' ? p.boost : p.injury_boost;
+  return (p.boost_for && p.boost_for.length && Math.abs(amt || 0) >= 0.05)
+    ? `<div class="small" style="color:var(--good)">&#9650; ${signed(amt, 1)} with ${esc(p.boost_for.join(', '))} out</div>` : '';
+}
+function propGameLink(sport, p) {
+  return `<a href="#" class="small" onclick="openPropGame('${sport}','${esc(p.event_id)}');return false;">${esc(p.game)} &rsaquo;</a>`;
+}
+function propRowHTML(sport, p, showGame) {
+  const sd = propSide(sport, p);
+  if (sport === 'nfl') {
+    const cls = sd.flagged ? 'c-toss' : (sd.over ? 'b-hit' : 'c-lean');
+    const notes = (p.notes || []).filter(n => !/ out$/.test(n));
+    return `<tr><td><b>${esc(p.our_name || p.player)}</b><div class="small faint">${esc(p.team)} vs ${esc(p.opponent)}${showGame ? ' · ' + propGameLink(sport, p) : ''}</div></td>
+      <td>${esc(p.label)}</td><td style="font-variant-numeric:tabular-nums">${p.line}</td>
+      <td style="font-variant-numeric:tabular-nums">${p.projection}<div class="small faint">${p.season_avg} avg · ${p.games_played} gms${notes.length ? ' · ' + esc(notes.join('; ')) : ''}</div>${propBoostNote(sport, p)}</td>
+      <td><span class="badge ${cls}">${sd.over ? 'Over' : 'Under'} ${pct(sd.chance, 0)}</span>${p.big_gap ? ' <span title="Our number is far from the book line, so the book likely knows something we do not (role change, injury).">&#9888;</span>' : ''}${p.qb_changed ? ' <span title="This team changed quarterbacks and there are not enough games with the current one, so our number is low-confidence.">&#9888; QB change</span>' : ''}</td></tr>`;
+  }
+  const flags = (p.big_gap ? ' <span title="Our number is far from the book’s — the book probably knows something we don’t.">⚠</span>' : '')
+    + (p.low_sample ? ' <span title="Fewer than 8 games played." class="faint">·few games</span>' : '')
+    + (p.injury_status ? ` <span class="badge ${p.injury_status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.injury_status)}</span>` : '');
+  return `<tr><td><b>${esc(p.player)}</b>${flags}<div class="small faint">${esc(p.team)} ${p.is_home ? 'vs' : 'at'} ${esc(p.opponent)}${showGame ? ' · ' + propGameLink(sport, p) : ''}</div></td><td>${esc(p.label)}</td>
+    <td class="num price">${p.line}</td><td class="num price">${fmtPrice(p.over_price)} / ${fmtPrice(p.under_price)}</td>
+    <td class="num">${p.projection.toFixed(1)}<div class="small faint">last 5: ${p.last5_avg.toFixed(1)}</div>${propBoostNote(sport, p)}</td>
+    <td class="num">${pct(p.prob_over, 0)}<span class="faint"> · ${p.market_prob_over != null ? pct(p.market_prob_over, 0) : '–'}</span></td>
+    <td><span class="badge ${sd.ev > 0.03 ? 'b-hit' : 'c-toss'}">${sd.over ? 'Over' : 'Under'} ${fmtPrice(sd.price)}</span><div class="small faint">${signed(sd.ev * 100, 1)}% expected</div>${p.prob_over_raw != null && p.market_prob_over != null ? `<div class="small faint">our model ${pct(p.prob_over_raw, 0)} over · book ${pct(p.market_prob_over, 0)}</div>` : ''}</td></tr>`;
+}
+function propTableHTML(sport, rows, showGame) {
+  const head = sport === 'nfl'
+    ? '<th>Player</th><th>Stat</th><th>Book line</th><th>We project</th><th>Lean</th>'
+    : '<th>Player</th><th>Stat</th><th class="num">Line</th><th class="num">Over / Under</th><th class="num">We project</th><th class="num">Chance over<div class="faint" style="font-weight:400;text-transform:none;letter-spacing:0">ours · book’s</div></th><th>Lean</th>';
+  return `<div class="tbl-wrap"><table class="tbl"><thead><tr>${head}</tr></thead><tbody>${rows.map(p => propRowHTML(sport, p, showGame)).join('')}</tbody></table></div>`;
+}
+function propLikeHTML(sport, rows, wantOver) {
+  const side = wantOver ? 'over' : 'under';
+  const picks = rows.map(p => ({ p, sd: propSide(sport, p) }))
+    .filter(x => x.sd.over === wantOver && !x.sd.flagged && (sport === 'nfl' ? x.sd.chance >= 0.56 : x.sd.score >= 0.04))
+    .sort((a, b) => b.sd.score - a.sd.score).slice(0, 25).map(x => x.p);
+  const why = sport === 'nfl'
+    ? 'Ranked by how far our model leans from 50% (at least 56%). Believable lines only &mdash; lines flagged &#9888; are in <i>All props</i>.'
+    : 'Ranked by how much more ' + (wantOver ? 'bullish' : 'bearish') + ' our projection is than DraftKings’ own price (at least 4 points of probability). Flagged lines are in <i>All props</i>.';
+  const pos = sport === 'nba' ? picks.filter(p => propSide('nba', p).ev > 0).length : 0;
+  const intro = `<p class="small faint" style="margin:0 0 10px">${why} Overs and unders are judged the same way, and neither is a sure thing &mdash; the scorecard on this page shows how our picks have actually done.</p>`
+    + (sport === 'nba' && picks.length ? `<div class="card" style="margin-bottom:10px;padding:12px 16px"><b>${pos} of these ${picks.length} ${side}s clear break-even at the book’s price.</b> <span class="small faint">The “expected” figure on each row already includes the sportsbook’s margin &mdash; a negative number means that side is expected to lose money even if our projection is right more often than the book’s.</span></div>` : '');
+  if (!picks.length) return intro + `<div class="card empty">No ${side} props we like right now${sport === 'nfl' ? '' : ' (our projection is within 4 points of the book on every unflagged line)'}. Check <i>All props</i> or another filter.</div>`;
+  return intro + propTableHTML(sport, picks, true);
+}
+function propGamesHTML(sport, rows) {
+  const by = new Map();
+  rows.forEach(p => { const k = String(p.event_id); if (!by.has(k)) by.set(k, []); by.get(k).push(p); });
+  const games = [...by.entries()].sort((a, b) => (a[1][0].game_date || '').localeCompare(b[1][0].game_date || '') || a[0].localeCompare(b[0]));
+  if (!games.length) return '<div class="card empty">No props match.</div>';
+  const open = PROP_OPEN[sport] == null ? null : String(PROP_OPEN[sport]);
+  const cards = games.map(([id, ps]) => {
+    const sides = ps.map(p => ({ p, sd: propSide(sport, p) })).filter(x => !x.sd.flagged);
+    const best = o => sides.filter(x => x.sd.over === o).sort((a, b) => b.sd.score - a.sd.score)[0];
+    const bo = best(true), bu = best(false);
+    const when = sport === 'nfl' ? (ps[0].kickoff || '') : (ps[0].game_date ? new Date(ps[0].game_date).toLocaleString([], { weekday: 'short', hour: 'numeric', minute: '2-digit' }) : '');
+    return `<button class="pgame${id === open ? ' on' : ''}" onclick="openPropGame('${sport}','${esc(id)}')">
+      <div style="font-weight:700">${esc(ps[0].game)}</div><div class="small faint">${esc(when)} · ${ps.length} props</div>
+      ${bo ? `<div class="small" style="margin-top:6px"><span class="badge b-hit">Over</span> ${esc(bo.p.our_name || bo.p.player)} ${esc(bo.p.label)} ${bo.p.line}</div>` : ''}
+      ${bu ? `<div class="small" style="margin-top:4px"><span class="badge c-lean">Under</span> ${esc(bu.p.our_name || bu.p.player)} ${esc(bu.p.label)} ${bu.p.line}</div>` : ''}</button>`;
+  }).join('');
+  let panel = '';
+  if (open != null && by.has(open)) {
+    const ps = by.get(open).slice().sort((a, b) => (a.team || '').localeCompare(b.team || '') || (a.our_name || a.player).localeCompare(b.our_name || b.player) || a.label.localeCompare(b.label));
+    panel = `<div class="card" id="${sport}GamePanel" style="margin-top:14px"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px;flex-wrap:wrap">
+      <h3 style="margin:0">${esc(ps[0].game)}</h3><span class="small faint">All ${ps.length} props with our projection &middot; sorted by team, then player</span></div>
+      <div style="margin-top:10px">${propTableHTML(sport, ps, false)}</div></div>`;
+  }
+  return `<div class="pgames">${cards}</div>${panel}`;
+}
+function openPropGame(sport, id) {
+  PROP_VIEW[sport] = 'game'; PROP_OPEN[sport] = String(id);
+  document.querySelectorAll('#' + (sport === 'nfl' ? 'propsView' : 'nbaPropsView') + ' .chip').forEach(x => x.classList.toggle('on', x.dataset.view === 'game'));
+  if (sport === 'nfl') renderNflProps(document.querySelector('#propsFilter .chip.on')?.dataset.grp || 'ALL'); else renderNbaProps();
+  setTimeout(() => document.getElementById(sport + 'GamePanel')?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 30);
+}
+function renderPropsView(sport, rows, bodyId) {
+  const v = PROP_VIEW[sport], body = $(bodyId);
+  if (v === 'over') body.innerHTML = propLikeHTML(sport, rows, true);
+  else if (v === 'under') body.innerHTML = propLikeHTML(sport, rows, false);
+  else if (v === 'game') body.innerHTML = propGamesHTML(sport, rows);
+  else body.innerHTML = rows.length ? propTableHTML(sport, rows.slice(0, 150), true) : '<div class="card empty">No props match.</div>';
+}
 function renderNflProps(grp) {
-  const rows = (grp === 'ALL' ? NFL_PROPS : NFL_PROPS.filter(p => PROP_GROUPS[grp].includes(p.stat_type))).slice(0, 100);
-  if (!rows.length) { $('propsBody').innerHTML = '<div class="card empty">No props in this category yet.</div>'; return; }
-  $('propsBody').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Stat</th><th>Book line</th>
-    <th>We project</th><th>Lean</th></tr></thead><tbody>${rows.map(p => {
-      const l = propLean(p);
-      const lowConf = p.big_gap || p.qb_changed;
-      const cls = lowConf ? 'c-toss' : (l.over ? 'b-hit' : 'c-lean');
-      return `<tr><td><b>${p.our_name || p.player}</b><div class="small faint">${p.team} vs ${p.opponent} · ${p.kickoff || ''}</div></td>
-        <td>${p.label}</td><td style="font-variant-numeric:tabular-nums">${p.line}</td>
-        <td style="font-variant-numeric:tabular-nums">${p.projection}<div class="small faint">${p.season_avg} avg · ${p.games_played} gms${(p.notes && p.notes.length) ? ' · ' + p.notes.join('; ') : ''}</div></td>
-        <td><span class="badge ${cls}">${l.text}</span>${p.big_gap ? ' <span title="Our number is far from the book line, so the book likely knows something we do not (role change, injury).">&#9888;</span>' : ''}${p.qb_changed ? ' <span title="This team changed quarterbacks and there are not enough games with the current one, so our number is low-confidence.">&#9888; QB change</span>' : ''}</td></tr>`;
-    }).join('')}</tbody></table></div>`;
+  const rows = grp === 'ALL' ? NFL_PROPS : NFL_PROPS.filter(p => PROP_GROUPS[grp].includes(p.stat_type));
+  if (!NFL_PROPS.length) { $('propsBody').innerHTML = '<div class="card empty">No props in this category yet.</div>'; return; }
+  renderPropsView('nfl', rows, 'propsBody');
 }
 async function loadNflProps() {
   const d = await getJSON('/api/nfl/props');
@@ -1473,6 +1581,12 @@ async function loadNflProps() {
   $('propsUpdated').textContent = `Lines updated ${timeAgo(d.updated)} · ${d.games_with_props} of ${d.games_total} games have props posted.`;
   renderNflProps(document.querySelector('#propsFilter .chip.on')?.dataset.grp || 'ALL');
 }
+document.getElementById('propsView').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#propsView .chip').forEach(x => x.classList.toggle('on', x === b));
+  PROP_VIEW.nfl = b.dataset.view;
+  renderNflProps(document.querySelector('#propsFilter .chip.on')?.dataset.grp || 'ALL');
+});
 document.getElementById('propsFilter').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
   document.querySelectorAll('#propsFilter .chip').forEach(x => x.classList.toggle('on', x === b));
@@ -2063,21 +2177,10 @@ function renderNbaProps() {
   const grp = document.querySelector('#nbaPropsFilter .chip.on[data-grp]')?.dataset.grp || 'ALL';
   const q = $('nbaPropSearch').value.trim().toLowerCase();
   let rows = NBA_PROPS.filter(p => grp === 'ALL' || NBA_PROP_GROUPS[grp].includes(p.stat_type));
-  if (nbaHideFlagged) rows = rows.filter(p => !p.big_gap && !p.low_sample && p.injury_status !== 'Out');
+  if (nbaHideFlagged && PROP_VIEW.nba === 'all') rows = rows.filter(p => !p.big_gap && !p.low_sample && p.injury_status !== 'Out');
   if (q) rows = rows.filter(p => (p.player + ' ' + p.team + ' ' + p.opponent + ' ' + (NBA_NAME[p.team] || '')).toLowerCase().includes(q));
-  rows = rows.slice(0, 120);
-  if (!rows.length) { $('nbaPropsBody').innerHTML = '<div class="card empty">No props match.</div>'; return; }
-  $('nbaPropsBody').innerHTML = `<div class="tbl-wrap"><table class="tbl"><thead><tr><th>Player</th><th>Stat</th><th class="num">Line</th><th class="num">Over / Under</th>
-    <th class="num">We project</th><th class="num">Chance over<div class="faint" style="font-weight:400;text-transform:none;letter-spacing:0">ours · book’s</div></th><th>Lean</th></tr></thead><tbody>${rows.map(p => {
-      const over = p.best_side === 'over', price = over ? p.over_price : p.under_price, ev = over ? p.ev_over : p.ev_under;
-      const flags = (p.big_gap ? ' <span title="Our number is far from the book’s — the book probably knows something we don’t.">⚠</span>' : '')
-        + (p.low_sample ? ' <span title="Fewer than 8 games played." class="faint">·few games</span>' : '')
-        + (p.injury_status ? ` <span class="badge ${p.injury_status === 'Out' ? 'b-miss' : 'c-lean'}">${esc(p.injury_status)}</span>` : '');
-      return `<tr><td><b>${esc(p.player)}</b>${flags}<div class="small faint">${esc(p.team)} ${p.is_home ? 'vs' : 'at'} ${esc(p.opponent)}</div></td><td>${esc(p.label)}</td>
-        <td class="num price">${p.line}</td><td class="num price">${fmtPrice(p.over_price)} / ${fmtPrice(p.under_price)}</td>
-        <td class="num">${p.projection.toFixed(1)}<div class="small faint">last 5: ${p.last5_avg.toFixed(1)}</div></td>
-        <td class="num">${pct(p.prob_over, 0)}<span class="faint"> · ${p.market_prob_over != null ? pct(p.market_prob_over, 0) : '–'}</span></td>
-        <td><span class="badge ${ev > 0.03 ? 'b-hit' : 'c-toss'}">${over ? 'Over' : 'Under'} ${fmtPrice(price)}</span><div class="small faint">${signed(ev * 100, 1)}% expected</div></td></tr>`; }).join('')}</tbody></table></div>`;
+  if (!NBA_PROPS.length) { $('nbaPropsBody').innerHTML = '<div class="card empty">No props match.</div>'; return; }
+  renderPropsView('nba', rows, 'nbaPropsBody');
 }
 function renderNbaBacktest(b) {
   const box = $('nbaPropsBacktest');
@@ -2102,6 +2205,12 @@ async function loadNbaProps() {
   renderNbaBacktest(d.backtest);
   renderNbaProps();
 }
+$('nbaPropsView').addEventListener('click', e => {
+  const b = e.target.closest('.chip'); if (!b) return;
+  document.querySelectorAll('#nbaPropsView .chip').forEach(x => x.classList.toggle('on', x === b));
+  PROP_VIEW.nba = b.dataset.view;
+  renderNbaProps();
+});
 $('nbaPropsFilter').addEventListener('click', e => {
   const b = e.target.closest('.chip'); if (!b) return;
   if (b.dataset.toggle) { nbaHideFlagged = !nbaHideFlagged; b.classList.toggle('off', !nbaHideFlagged); b.classList.toggle('on', nbaHideFlagged); }

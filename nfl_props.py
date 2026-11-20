@@ -266,7 +266,61 @@ def project_player_stat(db_path, player_name, stat_type, threshold, season, oppo
     return project_from_df(df, player_name, stat_type, threshold, opponent_team)
 
 
-def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowed_cache=None, context_rules=True):
+# --- teammate absences ("next man up") ----------------------------------------------------------------------------
+# Fitted on every regular-season RB/WR/TE game 2015-2022 and checked on 2023-2025 (walk-forward): a player's result minus his
+# season average rises with x = (what the absent same-position teammates usually produce, discounted by the share of the
+# team's games they already missed) x (the player's share of the available same-position production). Pass-through k:
+#   rushing yards   0.43   (clear: top-20% absence rows were +10.7 yds over season average; MAE 28.0 -> 27.2 there)
+#   receptions      0.17   (small)
+#   receiving yards 0.13   (small: top-20% absence rows were +3.5 yds; overall MAE did not improve)
+# The uplift is k * (x - x_ref) because games with no absences run a touch BELOW season averages built partly from games with them.
+# TD counts are scaled by the same percentage change as the matching yardage.
+import os as _os
+ABSENCE_ENABLED = _os.environ.get("PROPS_ABSENCE", "1") != "0"      # set PROPS_ABSENCE=0 on the host to switch the uplift off
+ABSENCE_K = {"rushing_yards": 0.434, "receptions": 0.169, "receiving_yards": 0.134}
+ABSENCE_REF = {"rushing_yards": 0.0, "receptions": 0.1, "receiving_yards": 0.5}
+ABSENCE_TD_BASE = {"rushing_tds": "rushing_yards", "receiving_tds": "receiving_yards"}
+ABSENCE_POS = {"RB": "RB", "FB": "RB", "WR": "WR", "TE": "TE"}
+OUT_STATUSES = {"out", "doubtful"}
+
+
+def absence_uplift(df, team, player_name, stat_type, absent_names):
+    """(extra of `stat_type` expected this week, [names of absent teammates behind it]) for an RB/WR/TE whose
+    teammates `absent_names` (lower-case display names) are out. (0.0, []) when nothing calibrated applies."""
+    base = ABSENCE_TD_BASE.get(stat_type, stat_type)
+    if base not in ABSENCE_K or not absent_names:
+        return 0.0, []
+    t = df[(df["team"] == team) & df["position"].isin(ABSENCE_POS)]
+    weeks = sorted(df[df["team"] == team]["week"].unique())
+    if len(weeks) < 3 or t.empty:
+        return 0.0, []
+    me = t[t["player_display_name"].str.lower() == player_name.lower()]
+    if me.empty or len(me) < 3:
+        return 0.0, []
+    pos = ABSENCE_POS[me.iloc[-1]["position"]]
+    last3 = set(weeks[-3:])
+    lost, who, tot = 0.0, [], 0.0
+    for pid, g in t.groupby("player_id"):
+        if ABSENCE_POS[g.iloc[-1]["position"]] != pos:
+            continue
+        name = g.iloc[-1]["player_display_name"]
+        avg = float(g[base].astype(float).mean())
+        if name.lower() in absent_names:
+            if len(g) >= 2 and last3 & set(g["week"]):
+                weight = len(g) / len(weeks)
+                lost += avg * weight
+                if weight >= 0.3:
+                    who.append(name)
+        elif len(g) >= 3:
+            tot += avg
+    if tot <= 0:
+        return 0.0, []
+    mine = float(me[base].astype(float).mean())
+    x = lost * mine / tot
+    return ABSENCE_K[base] * (x - ABSENCE_REF[base]), who
+
+
+def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowed_cache=None, context_rules=True, absent=None):
     """Same projection as project_player_stat, but on an already-loaded player_games table
     (and an optional dict to reuse the per-position defense-allowed rates) -- lets hundreds
     of sportsbook lines be scored in one pass instead of re-reading the db for each one."""
@@ -315,6 +369,18 @@ def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowe
     else:
         damped_factor = 1.0
     adjusted_mean = player_mean * damped_factor
+    boost, boost_for = 0.0, []
+    if absent:
+        team = player_rows.iloc[-1]["team"]
+        boost, boost_for = absence_uplift(df, team, player_name, stat_type, absent.get(team, set()))
+        if boost and stat_type in ABSENCE_TD_BASE:        # TD counts move by the same percentage as the matching yardage
+            base_avg = float(player_rows[ABSENCE_TD_BASE[stat_type]].astype(float).mean())
+            factor = min(max(1 + boost / max(base_avg, 1.0), 0.85), 1.6)
+            boost = adjusted_mean * (factor - 1)
+        adjusted_mean = max(adjusted_mean + boost, 0.0)
+        if boost_for and abs(boost) >= 0.05:
+            unit = "yds" if family == "yardage" else ("" if stat_type != "receptions" else "rec")
+            notes = list(notes) + [f"{boost:+.1f} {unit} with {', '.join(boost_for)} out".replace("  ", " ")]
 
     if family == "yardage":
         prob = _normal_sf(threshold, adjusted_mean, player_std)
@@ -326,5 +392,5 @@ def project_from_df(df, player_name, stat_type, threshold, opponent_team, allowe
         "stat": stat_type, "threshold": threshold, "probability": prob,
         "season_avg": round(player_mean, 1), "matchup_adjusted_avg": round(adjusted_mean, 1),
         "opponent": opponent_team, "games_played": len(player_rows),
-        "notes": notes, "qb_changed": qb_changed,
+        "notes": notes, "qb_changed": qb_changed, "boost": round(boost, 2), "boost_for": boost_for,
     }

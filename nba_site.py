@@ -524,6 +524,7 @@ def build_prop_board():
     inj = {(team, nba_props.norm_name(p["name"])): p["status"]
            for team, plist in (st.get("injuries_raw") or {}).items() for p in plist}
     board = []
+    avail = {}                                   # team -> who is out tonight and how the rest would share it
     for l in lines:
         stat = l["stat_type"]
         e = {**l, "label": nba_props.STAT_LABELS[stat]}
@@ -538,6 +539,16 @@ def build_prop_board():
             opp_f = defense.factor(l["opponent"], stat) if defense else 1.0
             r = nba_props.project(hist_all.sort_values("GAME_DATE"), stat, opp_f)
             if r:
+                team = l["team"]
+                if team not in avail:
+                    avail[team] = nba_props.TeamAvailability(pdf, team, absent_ids(st.get("injuries_raw"), pdf, team))
+                boost, boost_for = avail[team].uplift(int(hist["PLAYER_ID"].iloc[-1]), stat)
+                base_mu = r["mu"]
+                if e["injury_status"] in ("Out", "Doubtful") or not nba_props.ABSENCE_ENABLED:
+                    boost, boost_for = 0.0, []                      # he isn't expected to play at all
+                r["mu"] = max(base_mu + boost, 0.1)
+                r["sigma"] = nba_props.sigma_for(stat, r["mu"])
+                e.update(base_projection=base_mu, injury_boost=boost, boost_for=boost_for)
                 p_raw = nba_props.prob_over(r["mu"], r["sigma"], l["line"])
                 p_over = nba_props.calibrated_over(p_raw, mo)        # honest chance: the market's price, nudged by the model
                 ev_o, ev_u = ev_of(p_over, l["over_price"]), ev_of(1 - p_over, l["under_price"])

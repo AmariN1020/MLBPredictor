@@ -20,6 +20,7 @@ import time
 from zoneinfo import ZoneInfo
 
 import pandas as pd
+import requests
 from flask import jsonify, request
 
 from ingest_nfl_stats import (build_dataset, fetch_games, fetch_injuries, fetch_rosters,
@@ -492,6 +493,44 @@ def find_player_team(db_path, player_name, season):
     return row[0] if row else None
 
 
+INJURIES_URL = "https://site.api.espn.com/apis/site/v2/sports/football/nfl/injuries"
+_injury_cache = {"at": 0.0, "data": None}
+
+
+def fetch_espn_injury_report(max_age=900):
+    """{team_abbr: [{'name','position','status','comment'}]} from ESPN's NFL injury report (cached 15 min); the last
+    good report if ESPN is unreachable, None if there has never been one."""
+    import time as _t
+    if _injury_cache["data"] is not None and _t.time() - _injury_cache["at"] < max_age:
+        return _injury_cache["data"]
+    try:
+        r = requests.get(INJURIES_URL, timeout=15, headers={"User-Agent": "Mozilla/5.0 (GametimePicks)"})
+        r.raise_for_status()
+        by_name = {v: k for k, v in NFL_TEAM_NAMES.items()}
+        out = {}
+        for t in r.json().get("injuries", []):
+            abbr = by_name.get(t.get("displayName"))
+            if not abbr:
+                continue
+            out[abbr] = [{"name": i["athlete"]["displayName"], "position": (i["athlete"].get("position") or {}).get("abbreviation"),
+                          "status": i.get("status") or "", "comment": i.get("shortComment") or ""}
+                         for i in t.get("injuries", []) if i.get("athlete")]
+        _injury_cache.update(at=_t.time(), data=out)
+    except Exception as e:
+        print(f"NFL injuries fetch failed (using the last report): {e}")
+    return _injury_cache["data"]
+
+
+def absent_players(injuries):
+    """{team_abbr: {lower-case names}} of players ruled Out or Doubtful this week."""
+    out = {}
+    for team, lst in (injuries or {}).items():
+        names = {p["name"].lower() for p in lst if p["status"].lower() in nfl_props.OUT_STATUSES}
+        if names:
+            out[team] = names
+    return out
+
+
 def build_prop_board():
     """Joins every sportsbook prop line (nfl_prop_lines) with OUR projection for the same
     player/stat/opponent. A line only gets a projection if the game hasn't started, the
@@ -508,6 +547,9 @@ def build_prop_board():
     opponents = team_upcoming_opponents()
     df = nfl_props.load_player_games(db_path, season)
     allowed_cache = {}
+    injuries = fetch_espn_injury_report()
+    NFL_STATE["injury_report"] = injuries
+    absent = absent_players(injuries) if nfl_props.ABSENCE_ENABLED else {}
     board = []
     for l in lines:
         stat = l["stat_type"]
@@ -521,7 +563,7 @@ def build_prop_board():
                          and NFL_TEAM_NAMES.get(opp, opp) in l["game"])
             if same_game and l["game_state"] == "pre":
                 threshold = l["line"] if nfl_props.STAT_FAMILY[stat] == "yardage" else math.floor(l["line"]) + 1
-                r = nfl_props.project_from_df(df, full, stat, threshold, opp, allowed_cache)
+                r = nfl_props.project_from_df(df, full, stat, threshold, opp, allowed_cache, absent=absent)
                 if r:
                     proj = float(r["matchup_adjusted_avg"])
                     # When our number is wildly off the book's, the book usually knows something we
@@ -533,7 +575,7 @@ def build_prop_board():
                     entry.update(projection=proj, season_avg=float(r["season_avg"]),
                                  prob_over=float(r["probability"]), games_played=int(r["games_played"]),
                                  big_gap=bool(big_gap), qb_changed=bool(r.get("qb_changed")),
-                                 notes=r.get("notes") or [])
+                                 notes=r.get("notes") or [], boost=r.get("boost") or 0.0, boost_for=r.get("boost_for") or [])
         board.append(entry)
     NFL_STATE["prop_board"] = board
     print(f"NFL prop board: {len(board)} lines, {sum(1 for e in board if 'prob_over' in e)} with a projection")
