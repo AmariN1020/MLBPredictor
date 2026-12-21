@@ -1411,8 +1411,6 @@ async function loadNflRecord() {
         <div class="v good">${pct(d.top_accuracy, 0)}</div><div class="d">${d.top_correct} of ${d.top_total} picks won</div></div>
       <div class="kpi"><div class="k">All games · since ${prettyDate(d.start_date)}</div>
         <div class="v">${pct(d.overall_accuracy, 0)}</div><div class="d">${d.overall_correct} of ${d.overall_total} games</div></div>
-      ${d.vegas_accuracy != null ? `<div class="kpi"><div class="k">Just picking the Vegas favorite · same games</div>
-        <div class="v">${pct(d.vegas_accuracy, 0)}</div><div class="d">${d.vegas_correct} of ${d.vegas_total} games</div></div>` : ''}
       ${longRun}
     </div>
     <div class="section"><div class="section-head"><h2>Week by week</h2>
@@ -2008,7 +2006,7 @@ async function loadNbaRecord() {
     if (d && d.reason && /loading|calculating/i.test(d.reason)) setTimeout(() => { if (SPORT === 'nba') loadNbaRecord(); }, 15000);
     return;
   }
-  const cur = d.by_season[d.by_season.length - 1], r = d.research, dis = d.disagreement, ms = d.market_summary;
+  const cur = d.by_season[d.by_season.length - 1], r = d.research;
   const roiCard = (label, b, note) => b ? `<div class="kpi"><div class="k">${label}</div><div class="v ${b.roi >= 0 ? 'good' : ''}" style="${b.roi < 0 ? 'color:var(--bad)' : ''}">${signed(b.roi * 100, 1)}%</div>
       <div class="d">${b.wins} of ${b.bets} picks won · ${signed(b.profit_units, 1)} units. ${note}</div></div>` : '';
   const home = r.home_win_by_season.map(s => barRow(s.label, (s.home_win_rate - 0.4) / 0.25, pct(s.home_win_rate, 1))).join('');
@@ -2016,9 +2014,7 @@ async function loadNbaRecord() {
   $('howBody').innerHTML = `<p>For each game the model looks at: each team’s <b>overall rating (Elo)</b>, <b>net rating</b> (points scored minus allowed per 100 possessions) and recent form,
     the four factors (shooting, turnovers, rebounding, free throws), <b>rest and back-to-backs</b>, schedule congestion, pace, and <b>how much of each team’s rotation is missing</b>
     (from the injury report). It was trained on ${d.games.toLocaleString()}+ real games and only uses what was known before tip-off.</p>
-    <p style="margin-top:10px"><b>Why the sportsbook is shown next to every pick:</b> ESPN keeps the real closing lines, so we can grade the model against them.
-    On the same ${d.lined_games.toLocaleString()} games the sportsbook’s favorite won ${pct(d.market_accuracy, 1)} and our model ${pct(d.model_accuracy_on_lined, 1)}. We lose
-    to the market — which already knows injuries, lineups and late news — so the honest way to use this site is as a second opinion with the reasons spelled out.</p>
+    <p style="margin-top:10px"><b>How to use it:</b> the honest way to use this site is as a second opinion with the reasons spelled out — who’s missing, who’s tired, who’s actually better.</p>
     <p style="margin-top:10px"><b>Honest caveats:</b> in testing, “who is missing” comes from who actually played, while a live pick only knows the injury report (so the live number is a little
     less informed). The live numbers use the same model, trained only on seasons before the one being graded.</p>`;
 
@@ -2027,26 +2023,20 @@ async function loadNbaRecord() {
   const coefMax = Math.max(...Object.values(d.coefficients).map(Math.abs), 0.001);
   const coefs = Object.entries(d.coefficients).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8)
     .map(([k, v]) => barRow(esc(NBA_FEAT[k] || k), Math.abs(v) / coefMax, signed(v, 2))).join('');
-  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td>
-    <td class="num">${s.market_accuracy != null ? pct(s.market_accuracy, 1) : '–'}</td></tr>`).join('');
+  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td></tr>`).join('');
   const buckets = d.buckets.map(b => `<tr><td>${b.range}</td><td class="num">${b.games.toLocaleString()}</td><td class="num">${pct(b.avg_model_prob, 0)}</td><td class="num">${pct(b.model_accuracy, 1)}</td></tr>`).join('');
 
   $('recordBody').innerHTML = `
     <div class="kpis">
       <div class="kpi"><div class="k">Our model · games with real lines since 2023-24</div><div class="v">${pct(d.model_accuracy_on_lined, 1)}</div>
         <div class="d">${d.lined_games.toLocaleString()} games · walk-forward, never trained on the game it picks</div></div>
-      <div class="kpi"><div class="k">The sportsbook’s favorite · same games</div><div class="v">${pct(d.market_accuracy, 1)}</div>
-        <div class="d">DraftKings / the book ESPN lists, closing moneyline</div></div>
       <div class="kpi"><div class="k">This season (${cur.label})</div><div class="v">${pct(cur.model_accuracy_lined ?? cur.model_accuracy, 1)}</div>
-        <div class="d">vs ${cur.market_accuracy != null ? pct(cur.market_accuracy, 1) : '–'} for the sportsbook · ${cur.games} games</div></div>
+        <div class="d">${cur.games} games</div></div>
       <div class="kpi"><div class="k">Our 3 most confident picks each day</div><div class="v">${pct(d.top3_accuracy, 1)}</div>
-        <div class="d">${d.top3_games.toLocaleString()} picks · the sportsbook’s own top 3: ${d.market_top3_accuracy != null ? pct(d.market_top3_accuracy, 1) : '–'}</div></div>
+        <div class="d">${d.top3_games.toLocaleString()} picks</div></div>
       ${roiCard('Betting every model pick, $1 each, at the real moneyline', d.roi_all, 'Negative = it would have lost money.')}
-      ${dis ? `<div class="kpi"><div class="k">When we disagree with the sportsbook by ${(dis.threshold * 100).toFixed(0)}+ points</div><div class="v" style="color:var(--bad)">${pct(dis.model_side_win_rate, 0)}</div>
-        <div class="d">our side won ${pct(dis.model_side_win_rate, 1)} of ${dis.games.toLocaleString()} games. Under 50% means the sportsbook was right.</div></div>` : ''}
     </div>
-    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> the sportsbook’s closing line has been more accurate than this model every season, and betting the model’s picks
-      (or its biggest disagreements) lost money at real prices. The model is useful for the <b>reasons</b> behind a game — who’s missing, who’s tired, who’s actually better — not as a way to beat the market.</div>
+    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> betting the model’s picks at real prices lost money. The model is useful for the <b>reasons</b> behind a game — who’s missing, who’s tired, who’s actually better — not as a way to make money.</div>
 
     <div class="section"><div class="section-head"><h2>What actually decides NBA games</h2><span class="small faint hint">measured on ${r.games.toLocaleString()} real games</span></div>
       <div class="detail-cols">
@@ -2069,22 +2059,21 @@ async function loadNbaRecord() {
       net rating, because they’re what net rating is made of. Top weights in the model in use:</p><div class="bars" style="max-width:560px">${coefs}</div></div>
 
     <div class="section"><div class="section-head"><h2>By season</h2></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games</th><th class="num">Our model</th><th class="num">Sportsbook</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games</th><th class="num">Our model</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
 
     <div class="section"><div class="section-head"><h2>When we’re more confident, are we more right?</h2></div>
       <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Our confidence</th><th class="num">Games</th><th class="num">Avg. we said</th><th class="num">Actually won</th></tr></thead><tbody>${buckets}</tbody></table></div></div>
 
     <div class="section"><div class="section-head"><h2>Every game this season</h2>
-      <div class="seg" id="nbaRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button><button data-f="value">Model ≠ market</button></div></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Sportsbook</th><th>Result</th></tr></thead><tbody id="nbaRecRows"></tbody></table></div>
+      <div class="seg" id="nbaRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead><tbody id="nbaRecRows"></tbody></table></div>
       <p class="small faint" style="margin-top:12px">Every pick comes from a model trained only on earlier seasons, so none of these results taught it anything. Small samples swing a lot — judge it over a season.</p></div>`;
 
   const draw = f => {
-    const rows = d.recent.filter(g => g.season === d.current_season).filter(g => f === 'all' || (f === 'miss' && !g.correct) || (f === 'value' && g.value));
+    const rows = d.recent.filter(g => g.season === d.current_season).filter(g => f === 'all' || (f === 'miss' && !g.correct));
     $('nbaRecRows').innerHTML = rows.map(g => `<tr><td class="muted">${prettyDate(g.date)}</td><td>${esc(g.away_name)} <span class="faint">at</span> ${esc(g.home_name)}</td>
       <td class="price">${g.away_score}–${g.home_score}</td><td><b>${esc(g.pick)}</b> <span class="faint">${pct(g.pick_prob)}</span></td>
-      <td>${g.market_prob != null ? pct(g.market_prob) + (g.market_correct ? ' ✓' : ' ✗') : '–'}</td>
-      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing to show.</td></tr>';
+      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Nothing to show.</td></tr>';
   };
   draw('all');
   $('nbaRecSeg').addEventListener('click', e => {
@@ -2185,15 +2174,14 @@ function renderNbaProps() {
 function renderNbaBacktest(b) {
   const box = $('nbaPropsBacktest');
   if (!b) { box.style.display = 'none'; return; }
-  const m = b.model_picks, u = b.always_under, fav = b.market_favorite_side;
+  const m = b.model_picks, u = b.always_under;
   box.style.display = 'block';
   box.innerHTML = `<div style="display:flex;gap:22px;flex-wrap:wrap;align-items:flex-start">
     <div style="flex:1;min-width:260px"><div class="small faint">Honest scorecard · ${b.props_graded.toLocaleString()} real DraftKings props from ${b.game_days} game days this season</div>
       <div style="font-size:1.45rem;font-weight:800;margin-top:4px">Our picks hit ${pct(m.hit_rate, 1)} <span class="faint" style="font-size:1rem;font-weight:600">· break-even ${pct(m.breakeven, 1)}</span></div>
       <div class="small" style="margin-top:4px;color:var(--bad);font-weight:700">${signed(m.roi * 100, 1)}% return per $1 staked — it would have lost money.</div></div>
     <div class="small muted" style="flex:1.3;min-width:260px;line-height:1.55">Replayed with only the data available before each game, graded on the real box scores at the real prices.
-      For comparison: always taking the <b>under</b> hit ${pct(u.hit_rate, 1)} (${signed(u.roi * 100, 1)}%), always taking the over hit ${pct(b.always_over.hit_rate, 1)}, and the sportsbook’s favorite side ${pct(fav.hit_rate, 1)}
-      (${signed(fav.roi * 100, 1)}% after the vig). Our projection <i>is</i> a better predictor of a player’s stat than his season or last-5 average — it just isn’t better than DraftKings’ price,
+      For comparison: always taking the <b>under</b> hit ${pct(u.hit_rate, 1)} (${signed(u.roi * 100, 1)}%) and always taking the over hit ${pct(b.always_over.hit_rate, 1)}. Our projection <i>is</i> a better predictor of a player’s stat than his season or last-5 average — it just isn’t better than DraftKings’ price,
       so “chance over” leans almost entirely on the book’s own number.</div></div>`;
 }
 async function loadNbaProps() {
@@ -2434,35 +2422,25 @@ async function loadCbbRecord() {
     if (d && d.reason && /loading|calculating/i.test(d.reason)) setTimeout(() => { if (SPORT === 'ncaab') loadCbbRecord(); }, 15000);
     return;
   }
-  const cur = d.by_season[d.by_season.length - 1], r = d.research, dt = d.disagreement_table, fw = d.different_winners;
+  const r = d.research;
   const roi = d.roi_all;
   const home = r.home_win_by_season.map(s => barRow(s.label, (s.home_win_rate - 0.5) / 0.2, pct(s.home_win_rate, 1))).join('');
-  const dtab = dt.map(t => `<tr><td>${(t.threshold * 100).toFixed(0)}+ points apart</td><td class="num">${t.games.toLocaleString()} <span class="faint">(${pct(t.share, 0)})</span></td>
-    <td class="num"><b>${pct(t.model_side_win_rate, 1)}</b></td><td class="num">${pct(1 - t.model_side_win_rate, 1)}</td></tr>`).join('');
   const cand = d.candidates.map(c => `<tr><td>${c.name === d.feature_set ? '<b>' + esc(c.name) + '</b> <span class="badge c-solid">in use</span>' : esc(c.name)}</td><td class="num">${pct(c.accuracy, 1)}</td><td class="num">${c.log_loss.toFixed(4)}</td></tr>`).join('');
   const cmax = Math.max(...Object.values(d.coefficients).map(Math.abs), 0.001);
   const labels = { elo_diff: 'Overall rating (Elo)', margin_diff: 'Scoring margin', form_diff: 'Recent form', win_pct_diff: 'Record', sos_diff: 'Schedule strength', rest_diff: 'Rest days', dens_diff: 'Schedule congestion', rank_diff: 'AP ranking', neutral_f: 'Neutral site', conf_game_f: 'Conference game' };
   const coefs = Object.entries(d.coefficients).sort((a, b) => Math.abs(b[1]) - Math.abs(a[1])).slice(0, 8).map(([k, v]) => barRow(esc(labels[k] || k), Math.abs(v) / cmax, signed(v, 2))).join('');
-  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.lined_games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td><td class="num">${s.market_accuracy != null ? pct(s.market_accuracy, 1) : '–'}</td></tr>`).join('');
-  const buckets = d.buckets.map(b => `<tr><td>${b.range}</td><td class="num">${b.games.toLocaleString()}</td><td class="num">${pct(b.avg_model_prob, 0)}</td><td class="num">${pct(b.model_accuracy, 1)}</td><td class="num">${pct(b.market_accuracy, 1)}</td></tr>`).join('');
+  const seasons = d.by_season.map(s => `<tr><td>${s.label}</td><td class="num">${s.lined_games.toLocaleString()}</td><td class="num">${pct(s.model_accuracy_lined ?? s.model_accuracy, 1)}</td></tr>`).join('');
+  const buckets = d.buckets.map(b => `<tr><td>${b.range}</td><td class="num">${b.games.toLocaleString()}</td><td class="num">${pct(b.avg_model_prob, 0)}</td><td class="num">${pct(b.model_accuracy, 1)}</td></tr>`).join('');
   $('howBody').innerHTML = `<p>The model rates every team from game results alone — <b>Elo</b> (adjusted for who you beat and where), <b>scoring margin</b>, recent form, schedule strength, AP rank, rest, and whether the game is
     at a neutral site or in conference play. College box scores would mean thousands of extra requests a season, so this is a score-based model, and there’s no injury data for college.</p>
-    <p style="margin-top:10px"><b>Graded against the real closing lines:</b> ESPN keeps them, so on the same ${d.lined_games.toLocaleString()} games the sportsbook’s favorite won ${pct(d.market_accuracy, 1)} and our model ${pct(d.model_accuracy_on_lined, 1)}.
-    The sportsbook knows injuries, lineups and matchups we can’t see, so the honest use of this page is a second opinion with the reasons spelled out.</p>`;
+    <p style="margin-top:10px"><b>How to use it:</b> the model can’t see injuries, lineups or matchups, so the honest use of this page is a second opinion with the reasons spelled out.</p>`;
   $('recordBody').innerHTML = `
     <div class="kpis">
       <div class="kpi"><div class="k">Our model · games with real lines since 2024-25</div><div class="v">${pct(d.model_accuracy_on_lined, 1)}</div><div class="d">${d.lined_games.toLocaleString()} games · never trained on the game it picks</div></div>
-      <div class="kpi"><div class="k">The sportsbook’s favorite · same games</div><div class="v">${pct(d.market_accuracy, 1)}</div><div class="d">closing moneyline, the book ESPN lists</div></div>
-      <div class="kpi"><div class="k">The close ones (sportsbook 35–65%)</div><div class="v">${pct(d.close_games.model, 1)}</div><div class="d">${d.close_games.games.toLocaleString()} games · sportsbook ${pct(d.close_games.market, 1)}</div></div>
-      <div class="kpi"><div class="k">Games with a Top 25 team</div><div class="v">${pct(d.ranked_games.model, 1)}</div><div class="d">${d.ranked_games.games.toLocaleString()} games · sportsbook ${pct(d.ranked_games.market, 1)}</div></div>
+      <div class="kpi"><div class="k">Games with a Top 25 team</div><div class="v">${pct(d.ranked_games.model, 1)}</div><div class="d">${d.ranked_games.games.toLocaleString()} games</div></div>
       ${roi ? `<div class="kpi"><div class="k">Betting every model pick, $1 each, at the real moneyline</div><div class="v" style="${roi.roi < 0 ? 'color:var(--bad)' : ''}">${signed(roi.roi * 100, 1)}%</div><div class="d">${roi.wins.toLocaleString()} of ${roi.bets.toLocaleString()} picks won · ${signed(roi.profit_units, 0)} units. Negative = it would have lost money.</div></div>` : ''}
-      ${fw ? `<div class="kpi"><div class="k">When we pick a different winner than the sportsbook</div><div class="v" style="color:var(--bad)">${pct(fw.model_side_win_rate, 0)}</div><div class="d">our side won ${pct(fw.model_side_win_rate, 1)} of ${fw.games.toLocaleString()} games. Under 50% means the sportsbook was right.</div></div>` : ''}
     </div>
-    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> the sportsbook’s closing line has been more accurate than this model in every season, and <b>the further we disagree with it, the more often it’s right</b> (table below).
-      Betting the model’s picks lost money at real prices. Use the model for the <b>why</b> — who’s rated higher, who’s been scoring, who’s playing at home — not to beat the line.</div>
-
-    <div class="section"><div class="section-head"><h2>When we disagree with the sportsbook</h2><span class="small faint hint">${d.lined_games.toLocaleString()} games with real lines</span></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Gap between our number and theirs</th><th class="num">Games</th><th class="num">Our side won</th><th class="num">Sportsbook’s side won</th></tr></thead><tbody>${dtab}</tbody></table></div></div>
+    <div class="callout" style="margin-top:16px"><b>The straight answer:</b> betting the model’s picks at real prices lost money. Use the model for the <b>why</b> — who’s rated higher, who’s been scoring, who’s playing at home — not to make money.</div>
 
     <div class="section"><div class="section-head"><h2>What the data says about college games</h2><span class="small faint hint">measured on ${r.games.toLocaleString()} games</span></div>
       <div class="detail-cols">
@@ -2480,21 +2458,20 @@ async function loadCbbRecord() {
       <div class="bars" style="max-width:560px">${coefs}</div></div>
 
     <div class="section"><div class="section-head"><h2>By season</h2></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games with lines</th><th class="num">Our model</th><th class="num">Sportsbook</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Season</th><th class="num">Games with lines</th><th class="num">Our model</th></tr></thead><tbody>${seasons}</tbody></table></div></div>
 
     <div class="section"><div class="section-head"><h2>When we’re more confident, are we more right?</h2></div>
-      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Our confidence</th><th class="num">Games</th><th class="num">Avg. we said</th><th class="num">Actually won</th><th class="num">Sportsbook’s pick won</th></tr></thead><tbody>${buckets}</tbody></table></div></div>
+      <div class="tbl-wrap" style="max-height:none"><table class="tbl"><thead><tr><th>Our confidence</th><th class="num">Games</th><th class="num">Avg. we said</th><th class="num">Actually won</th></tr></thead><tbody>${buckets}</tbody></table></div></div>
 
     <div class="section"><div class="section-head"><h2>Recent games with lines</h2>
-      <div class="seg" id="cbbRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button><button data-f="value">Model ≠ market</button></div></div>
-      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Sportsbook</th><th>Result</th></tr></thead><tbody id="cbbRecRows"></tbody></table></div>
-      <p class="small faint" style="margin-top:12px">The latest 150 games this season that had a sportsbook line. Every pick comes from a model trained only on earlier seasons.</p></div>`;
+      <div class="seg" id="cbbRecSeg"><button data-f="all" class="on">All</button><button data-f="miss">Misses</button></div></div>
+      <div class="tbl-wrap"><table class="tbl"><thead><tr><th>Date</th><th>Game</th><th>Final</th><th>Our pick</th><th>Result</th></tr></thead><tbody id="cbbRecRows"></tbody></table></div>
+      <p class="small faint" style="margin-top:12px">The latest 150 games this season that had a posted line. Every pick comes from a model trained only on earlier seasons.</p></div>`;
   const draw = f => {
-    const rows = d.recent.filter(g => f === 'all' || (f === 'miss' && !g.correct) || (f === 'value' && g.value));
+    const rows = d.recent.filter(g => f === 'all' || (f === 'miss' && !g.correct));
     $('cbbRecRows').innerHTML = rows.map(g => `<tr><td class="muted">${prettyDate(g.date)}</td><td>${esc(g.away)} <span class="faint">${g.neutral ? 'vs' : 'at'}</span> ${esc(g.home)}</td>
       <td class="price">${g.away_score}–${g.home_score}</td><td><b>${esc(g.pick)}</b> <span class="faint">${pct(g.pick_prob)}</span></td>
-      <td>${g.market_prob != null ? pct(g.market_prob) + (g.market_correct ? ' ✓' : ' ✗') : '–'}</td>
-      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="6" class="empty">Nothing to show.</td></tr>';
+      <td><span class="badge ${g.correct ? 'b-hit' : 'b-miss'}">${g.correct ? '✓ Won' : '✗ Lost'}</span></td></tr>`).join('') || '<tr><td colspan="5" class="empty">Nothing to show.</td></tr>';
   };
   draw('all');
   $('cbbRecSeg').addEventListener('click', e => {

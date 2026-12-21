@@ -73,11 +73,11 @@ def api_news():
         return jsonify({"error": "unknown sport"}), 404
     return jsonify(media_feed.get_news(sport))
 
-# Simple HTTP Basic auth on every route (pages and /api/*). Defaults are the credentials
-# requested for this site; override with SITE_USER / SITE_PASSWORD env vars when deploying
-# so the password doesn't have to live in the source file.
-SITE_USER = os.environ.get("SITE_USER", "Amari")
-SITE_PASSWORD = os.environ.get("SITE_PASSWORD", "REMOVED")
+# Simple HTTP Basic auth on every route (pages and /api/*). The credentials come only from the
+# SITE_USER / SITE_PASSWORD env vars -- there is no default, so nothing secret lives in the
+# source. If either is missing the site refuses to serve rather than opening up.
+SITE_USER = os.environ.get("SITE_USER")
+SITE_PASSWORD = os.environ.get("SITE_PASSWORD")
 
 
 @app.before_request
@@ -85,6 +85,9 @@ def require_login():
     _maybe_start_boot()
     if request.path in ("/healthz", "/status"):
         return None
+    if not SITE_USER or not SITE_PASSWORD:
+        return Response("Login is not configured: set the SITE_USER and SITE_PASSWORD "
+                        "environment variables.", 503)
     auth = request.authorization
     if auth and auth.username is not None and auth.password is not None:
         user_ok = hmac.compare_digest(auth.username.encode(), SITE_USER.encode())

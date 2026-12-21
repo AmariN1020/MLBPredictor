@@ -1,6 +1,6 @@
 __pycache__/
 *.pyc
 .env
-/mlb_real.db
+/*_real.db
 *.db-journal
 model_cache.pkl
